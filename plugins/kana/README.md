@@ -15,11 +15,21 @@ claude plugin install kana@kanaeru-cc-marketplace
 
 4. Start a new interactive Claude Code session. In Orca, use a terminal tab. Run `/mcp`, select the Kanaeru connection and sign in through your browser. The plugin includes the public MCP URL, `https://api.kanaeru.ai/mcp/client`. Keep tokens out of chat.
 5. Run `/kana setup` to see the connected server and available machines. Open `/kana` and choose a workspace. Run `/kana new Reading Club` to start a workspace. Enter your Vision title and description. Kana uses the description to start the conversation. Use automatic selection or choose a machine, runtime and model. Press **Create workspace and start Vision**.
-6. Run `/kana Reading Club` with your workspace name. Select **Vision** to see Kana’s first question. Use the choices in the pane or type `@kana` followed by your message at the Claude Code prompt. The pane shows your message and Kana’s reply on the right.
+6. Run `/kana Reading Club` with your workspace name. Select **Vision** to see Kana’s first question. Use the choices in the pane or type in the **@kana** field in the pane. The pane shows your message and Kana’s reply on the right.
 
 **Runtime** shows the available runtimes on the current machine for an active Vision session. Select one and send your next `@kana` message to switch. The new runtime uses its default model. **Cancel** clears a pending switch. Choose a different machine when starting a new workspace.
 
 Use a recent Claude Code version with mod support. Tested with Claude Code 2.1.358 on macOS. Fullscreen terminal layout docks the pane beside the chat. The main screen layout shows the pane inline. Close an Orca sidebar for more room.
+
+## What happens after you start
+
+Run `/kana guide` at any time, even before sign-in. Each session has its own conversation. Choose the session in the pane before you send a message.
+
+- **Vision** starts with your description. Answer Kana’s questions and agree on a roadmap.
+- **Refinement** is optional. Return to it whenever priorities change. For example, ask Kana to move invitations ahead of search or split a large item into smaller Outcomes.
+- **Planning and Review** focus on one Outcome. Inspect the tasks, user journeys and Blueprints. Answer open questions before you approve execution.
+- **Execution** shows progress on the tasks. Kana may ask for a decision.
+- **Delivery and Retro** let you inspect the result, review what happened and choose what to improve next.
 
 ## Send a message
 

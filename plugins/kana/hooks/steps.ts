@@ -393,7 +393,7 @@ const QUIET_MS = 60_000
  * changed, both as of the last read. Each is empty under a minute.
  */
 export function replyClocks(chat: Pick<KanaChat, 'messages' | 'readAt'> | null): { working?: string; quiet?: string } {
-  const message = chat?.messages.findLast(item => item.sender === 'kana' && (item.status === 'streaming' || item.status === 'pending'))
+  const message = chat?.messages.slice().reverse().find(item => item.sender === 'kana' && (item.status === 'streaming' || item.status === 'pending'))
   if (!chat || !message) return {}
   const since = (from: number | undefined) => {
     const ms = from === undefined ? NaN : chat.readAt - from
@@ -544,12 +544,11 @@ export function newestStepId(chat: KanaChat | null): string | undefined {
 /**
  * The steps as they stand while Kana writes a reply. She saves her plan's
  * progress in batches, so it can still have an earlier step running while her
- * words come from a later one (Tip Split, 2026-12-23: two steps read "Working
- * now"). The step she writes in is the one she works on; any other running
+ * words come from a later one. The step she writes in is the one she works on; any other running
  * step reads open. A step she already settled keeps its status.
  *
  * With no reply under way she is at work on none of them: a step she left
- * running, to wait on a merge or an approval, reads open (2026-12-25).
+ * running, to wait on a merge or an approval, reads open.
  */
 export function followReply(steps: KanaSessionSteps, chat: KanaChat | null, replying: boolean): KanaSessionSteps {
   const newest = [...(chat?.messages ?? [])].sort((x, y) => x.createdAt.localeCompare(y.createdAt)).at(-1)

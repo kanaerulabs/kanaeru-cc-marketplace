@@ -7,6 +7,17 @@
 // has it and leaves the rest as sent. Text a model reads stays English.
 
 const JA = {
+  'Open a session for this Outcome to ask about the Blueprint.': 'ブループリントについて質問するには、このOutcomeのセッションを開いてください。',
+  'This workspace may already exist. Retry the same request or check your workspaces before starting another.': '作成済みの可能性があります。同じリクエストを再試行するか、新しく作成する前に一覧を確認してください。',
+  'Retry the same request': '同じリクエストを再試行',
+  'Stop retrying and check workspaces': '再試行を中止して一覧を確認',
+  'Your workspace sessions': 'ワークスペースのセッション',
+  'Vision · Describe your goal and agree on a roadmap.': 'ビジョン · 目標を伝え、ロードマップを確認します。',
+  'Refinement · Revisit the roadmap anytime to split or reprioritize work.': 'リファインメント · いつでも作業を分割したり、優先順位を変更したりできます。',
+  'Planning & Review · For each Outcome, check tasks and Blueprints before you approve work.': '計画とレビュー · Outcomeごとにタスクとブループリントを確認し、作業を承認します。',
+  'Execution · Follow the tasks and answer questions.': '実行 · タスクの進捗を確認し、質問に答えます。',
+  'Delivery & Retro · Check the result and decide what to improve next.': '納品と振り返り · 成果を確認し、次に改善する点を決めます。',
+  'Vision sets the goal. Use Refinement anytime to change the roadmap. See /kana guide.': 'ビジョンで目標を設定します。リファインメントでいつでもロードマップを変更できます。詳しくは /kana guide を参照してください。',
   'This session ended. Choose an active session.': 'このセッションは終了しました。進行中のセッションを選択してください。',
   'Message Kana directly': 'Kanaに直接メッセージを送信',
   'Send this message yourself in the Kana pane.': 'Kanaパネルからご自身でメッセージを送信してください。',
@@ -100,8 +111,8 @@ const JA = {
   ' · no session yet': ' · セッションはまだありません',
   '  ·  now {0}': '  ·  現在 {0}',
   'No Blueprint open.': '開いているブループリントはありません。',
-  'Open Kana: /kana [workspace] · /kana setup · /kana theme · /kana decide [n] · /kana refresh · /kana link': 'Kanaを開く: /kana [ワークスペース] · /kana decide [n] · /kana refresh · /kana link',
-  '[workspace] | setup | theme [name] | decide [n] | refresh | link': '[ワークスペース] | decide [n] | refresh | link',
+  'Open Kana: /kana [workspace] · /kana setup · /kana guide · /kana theme · /kana decide [n] · /kana refresh · /kana link': 'Kanaを開く: /kana [ワークスペース] · /kana decide [n] · /kana refresh · /kana link',
+  '[workspace] | setup | guide | theme [name] | decide [n] | refresh | link': '[ワークスペース] | setup | guide | theme [name] | decide [n] | refresh | link',
   'Kana is still starting. Try /kana again in a moment.': 'Kanaは起動中です。少し待ってから、もう一度 /kana を実行してください。',
   "Open this in Claude chat, where Kana's card can show and approve everything: {0}": 'Claudeチャットで開くと、Kanaのカードですべてを確認・承認できます: {0}',
   "Several workspaces match \"{0}\". Pick one in the Kana pane, or be more exact:\n{1}": "「{0}」に一致するワークスペースが複数あります。Kanaペインで選ぶか、より正確に入力してください:\n{1}",

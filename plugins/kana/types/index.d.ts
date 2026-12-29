@@ -61,7 +61,7 @@ export type SourceMenu = {
   candidate?: SourceItem
 }
 export type KanaComposer =
-  | { kind: 'new'; sources: SourceItem[]; id: string; choices: KanaChoice[]; title: string; goal: string; choice?: number; model?: string }
+  | { kind: 'new'; submittedLocale?: string; sources: SourceItem[]; id: string; choices: KanaChoice[]; title: string; goal: string; choice?: number; model?: string }
   | { kind: 'switch'; conversationId: string; kanaSessionId: string; current: KanaTarget; choices: KanaChoice[]; next?: string }
 
 export type KanaSession = {

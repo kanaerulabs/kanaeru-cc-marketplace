@@ -230,7 +230,7 @@ function sourceKinds(context: Json): SourceKind[] {
 
 export async function openSources(P: Port, session?: SessionRef): Promise<void> {
   const draft = await P.state.composer.get()
-  if (!session && draft?.kind !== 'new') return
+  if (!session && (draft?.kind !== 'new' || draft.submittedLocale)) return
   const id = draftId()
   await P.state.notice.set(() => '')
   await step(P, t('Reading sources'), async () => {
@@ -242,7 +242,7 @@ export async function openSources(P: Port, session?: SessionRef): Promise<void> 
       existing = list(held.sources).filter(isRecord).map(item => text(item.title) || text(item.url))
     }
     const form = await P.state.composer.get()
-    if (!session && (form?.kind !== 'new' || draft?.kind !== 'new' || form.id !== draft.id)) return
+    if (!session && (form?.kind !== 'new' || draft?.kind !== 'new' || form.submittedLocale || form.id !== draft.id)) return
     await P.state.sources.set(() => ({ id, session, draft: !session && form?.kind === 'new' ? form.id : undefined,
       choices: sourceKinds(context), existing, items: [], query: '' }))
   })
@@ -312,7 +312,7 @@ export async function addSource(P: Port, menu: SourceMenu): Promise<void> {
       return
     }
     await P.state.composer.set(old => {
-      if (old?.kind !== 'new' || old.id !== menu.draft || old.sources.length >= 30) return old
+      if (old?.kind !== 'new' || old.submittedLocale || old.id !== menu.draft || old.sources.length >= 30) return old
       const sources = old.sources.filter(item => item.url !== candidate.url || item.connectorId !== candidate.connectorId)
       return { ...old, id: draftId(), sources: [...sources, candidate] }
     })
@@ -352,13 +352,14 @@ export async function createWorkspace(P: Port, draft: Extract<KanaComposer, {kin
   const target = draft.choice === undefined ? undefined : draft.choices[draft.choice]
   if (!canCreate(draft) || (draft.choice !== undefined && !target) || (draft.model && !target?.models.includes(draft.model))) return
   await once(P, 'create-workspace', async () => {
-    const held = await P.state.composer.get()
-    if (held?.kind !== 'new' || held.id !== draft.id || held.title !== draft.title || held.goal !== draft.goal ||
-        held.choice !== draft.choice || held.model !== draft.model) return
+    const locale = currentLanguage()
+    const held = await P.state.composer.set(old =>
+      old?.kind === 'new' && old.id === draft.id && !old.submittedLocale ? { ...old, submittedLocale: locale } : old)
+    if (held?.kind !== 'new' || held.id !== draft.id || !held.submittedLocale) return
     const created = await step(P, t('Starting Vision'), async () => {
       const result = await data(P, 'kanaeru_create_workspace', {
         requestId: draft.id, visionTitle: draft.title.trim(), visionDescription: draft.goal.trim(),
-        initialMessage: draft.goal.trim(), locale: currentLanguage(),
+        initialMessage: draft.goal.trim(), locale: held.submittedLocale,
         ...(draft.sources.length ? { connectorItems: draft.sources } : {}),
         ...(target ? { machineId: target.machineId, runtime: target.runtimeType } : {}), ...(draft.model ? { model: draft.model } : {}),
       })
@@ -694,6 +695,7 @@ export async function answerGap(P: Port, outcomeId: string, gapId: string, answe
     const sent = await step(P, t('Sending your answer to Kana'), () =>
       data(P, 'kanaeru_answer_understanding_gap', { outcomeId, gapId, answer: words, resolutionClass: 'answered' }))
     if (!sent) return
+    if (!(await isCurrent(P, scopeOf(selection)))) return
     isRecorded = true
     // Answered: the card goes now, not once the whole list is read again.
     await P.state.gaps.set(held => held && { ...held, byOutcome: { ...held.byOutcome, [outcomeId]: (held.byOutcome[outcomeId] ?? []).filter(gap => gap.gapId !== gapId) } })
@@ -705,7 +707,9 @@ export async function answerGap(P: Port, outcomeId: string, gapId: string, answe
   if ((await P.state.sending.get()).some(key => key.startsWith(pressKey.gaps(outcomeId)))) return
   const left = (await P.state.gaps.get())?.byOutcome[outcomeId] ?? []
   if (left.length === 0 && selection.outcomeId === outcomeId && selection.kanaSessionId)
-    await send(P, 'I answered your open questions from the Kana pane.')
+    await send(P, 'I answered your open questions from the Kana pane.', {
+      conversationId: selection.conversationId, kanaSessionId: selection.kanaSessionId, followUp: true,
+    })
 }
 
 export async function chooseSession(P: Port, sessionId: string): Promise<void> {
@@ -823,7 +827,7 @@ async function isReplyComing(P: Port): Promise<boolean> {
  * Sends the person's words to the selected Kana session. Only the person's
  * own Enter in the chat box calls this; the reply is followed like any turn.
  */
-export async function send(P: Port, message: string, origin?: 'prompt' | SessionRef): Promise<SendResult> {
+export async function send(P: Port, message: string, origin?: 'prompt' | (SessionRef & { followUp?: boolean })): Promise<SendResult> {
   const refuse = async (text: string): Promise<SendResult> => {
     await P.state.notice.set(() => text)
     return { isSent: false, text }
@@ -840,7 +844,8 @@ export async function send(P: Port, message: string, origin?: 'prompt' | Session
   if (target && 'refused' in target) return refuse(target.refused)
   if (origin && origin !== 'prompt' && target?.movedFrom) return refuse(t('This session ended. Choose an active session.'))
   let change: Json = {}
-  if (origin && composer?.next) {
+  const switchRuntime = origin === 'prompt' || (origin && !origin.followUp)
+  if (switchRuntime && composer?.next) {
     const current = target?.session.runtime
     if (!inScope(composer, selection) || !current || target?.movedFrom || target?.session.sessionType !== 'vision' ||
         current.machineId !== composer.current.machineId || current.runtimeType !== composer.current.runtimeType)
@@ -862,7 +867,7 @@ export async function send(P: Port, message: string, origin?: 'prompt' | Session
     return refuse(t('{0} Your message may not have gone through: check the chat before sending it again.', why))
   }
   await keepTurn(P, base, sent)
-  if (origin && composer?.next && await isCurrent(P, composer)) {
+  if (switchRuntime && composer?.next && await isCurrent(P, composer)) {
     await P.state.composer.set(() => null)
     await loadSessions(P)
   }
@@ -1208,7 +1213,7 @@ async function readAndShow(P: Port, artifactId: string, of?: string): Promise<vo
   await P.state.zoom.set(() => 1)
   const opened = await step(P, t('Opening the Blueprint'), async () =>
     // A mockup's prototype source alone outgrows what Claude Code accepts from a
-    // tool (Tip Split's was 97 KB); the summary leaves it out and keeps the digest.
+    // tool; the summary leaves it out and keeps the digest.
     readBlueprint(await data(P, 'kanaeru_open_artifact', { outcomeId, artifactId, detail: 'summary' }), outcomeId, artifactId))
   if (!opened || !(await isCurrent(P, scope))) return
   // The drawing leads: under it, the text is headings to open.
@@ -1296,9 +1301,11 @@ export async function dressScreen(P: Port, id: string, words: Record<string, str
 }
 
 /** The person's words about the Blueprint they have open, to Kana: what to change, or a question. `part` is what they were looking at. */
-export async function askAbout(P: Port, held: KanaBlueprint, part: string, words: string): Promise<boolean> {
-  if (!words.trim()) return false
-  const sent = await send(P, `${t('About the Blueprint "{0}" v{1}', held.title, held.version)}${part ? t(', at "{0}"', part) : ''} (${held.artifactType}, ${held.artifactId}):\n${words.trim()}`)
+export async function askAbout(P: Port, held: KanaBlueprint, selection: KanaSelection | null, part: string, words: string): Promise<boolean> {
+  if (!words.trim() || !selection?.kanaSessionId || selection.outcomeId !== held.outcomeId) return false
+  const sent = await send(P, `${t('About the Blueprint "{0}" v{1}', held.title, held.version)}${part ? t(', at "{0}"', part) : ''} (${held.artifactType}, ${held.artifactId}):\n${words.trim()}`, {
+    conversationId: selection.conversationId, kanaSessionId: selection.kanaSessionId, followUp: true,
+  })
   if (sent.isSent) P.toast(sent.text)
   return sent.isSent
 }
