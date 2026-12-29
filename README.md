@@ -1,6 +1,10 @@
 # Kana for Claude Code
 
-Open a Kana workspace beside your conversation in Claude Code. Follow a session, answer Kana’s questions and review Blueprints without leaving your terminal.
+**Turn an idea into a plan without leaving Claude Code.** Open Kana in the side pane, answer questions about your Vision and follow each Outcome into planning.
+
+Choose where you work and where Kana runs independently. For example, open Claude Code in an Orca terminal and pick Antigravity on your connected machine. Send a message in the **@kana** field on the right. Antigravity runs the session and Kana’s reply appears beside your Claude conversation.
+
+[Read the Kanaeru docs](https://docs.kanaeru.ai)
 
 ![An annotated @kana message, reply and Antigravity runtime in Claude Code inside Orca](media/orca-annotated.png)
 
