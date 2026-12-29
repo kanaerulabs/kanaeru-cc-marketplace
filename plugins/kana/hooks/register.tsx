@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register } from 'claude-code'
 
 import type {
+  SourceMenu,
   KanaBlueprint,
   KanaBlueprintRow,
   KanaChat,
@@ -100,7 +101,8 @@ const themeAtom = atom({ plugin: 'kana', key: 'theme' } as const, 'default')
 const noticeAtom = atom({ plugin: 'kana', key: 'notice' } as const, '')
 const busyAtom = atom({ plugin: 'kana', key: 'busy' } as const, '')
 const capabilityAtom = atom({ plugin: 'kana', key: 'capability' } as const, '')
-const composerAtom = atom({ plugin: 'kana', key: 'composer' } as const, null, { shape: 'composer-1' })
+const sourcesAtom = atom({ plugin: 'kana', key: 'sources' } as const, null, { shape: 'sources-1' })
+const composerAtom = atom({ plugin: 'kana', key: 'composer' } as const, null, { shape: 'composer-2' })
 const filterAtom = atom({ plugin: 'kana', key: 'workspaceFilter' } as const, '')
 const pageAtom = atom({ plugin: 'kana', key: 'blueprintPage' } as const, 0)
 const sectionAtom = atom({ plugin: 'kana', key: 'blueprintSection' } as const, 0)
@@ -212,6 +214,53 @@ async function decisions($: EngineInterface, P: Port, arg: string, kind: string 
   return `${decisionTitle(action.title)}: ${(await read($, noticeAtom)) || t('Kana did not record it.')}`
 }
 
+function sourcesView(els: Els, menu: SourceMenu, busy: string, notice: string, destination: string) {
+  const { Box, Text, Button, Input } = els
+  const { selected, candidate } = menu
+  const back = act(P => P.state.sources.set(old => old?.id !== menu.id ? old :
+    { ...old, id: K.draftId(), selected: candidate ? selected : undefined, candidate: undefined }))
+  return (
+    <Box flexDirection="column" gap={1}>
+      <Box flexDirection="row" justifyContent="space-between">
+        <Text bold>{t('Sources')} · {destination}</Text>
+        <Button key="close-sources" label={t('Close')} onPress={act(P => P.state.sources.set(() => null))} />
+      </Box>
+      {selected && <Button key="sources-back" label={'‹ ' + selected.label} onPress={back} />}
+      {busy && <Text>{busy}</Text>}
+      {notice && <Text color="warning">{notice}</Text>}
+      <Box flexDirection="column" overflowY="scroll" gap={1}>
+        {!selected ? (
+          <Box flexDirection="column">
+            {menu.existing.map((title, i) => <Text key={'attached-' + i}>✓ {title}</Text>)}
+            {!menu.choices.length && <Text>{t('Connect a service in Kana to add sources.')}</Text>}
+            {menu.choices.map((choice, i) => <Button key={'provider-' + i} label={choice.label}
+              onPress={act(P => K.browseSources(P, menu, choice, ''))} />)}
+          </Box>
+        ) : candidate ? (
+          <Box flexDirection="column" gap={1}>
+            <Text bold>{candidate.title || candidate.itemType}</Text>
+            <Text>{candidate.url}</Text>
+            <Text>{candidate.contextMode === 'live' ? t('Live updates will be recorded in Kana.') : t('Snapshot only')}</Text>
+            {selected.live && <Button key="source-mode" label={candidate.contextMode === 'live' ? t('Use snapshot') : t('Use live updates')}
+              onPress={act(P => K.validateSource(P, menu, { ...candidate, contextMode: candidate.contextMode === 'live' ? 'snapshot' : 'live' }))} />}
+            {!busy && <Button key="add-source" label={menu.session ? t('Attach to this session') : t('Add to Vision')}
+              onPress={act(P => K.addSource(P, menu))} />}
+          </Box>
+        ) : (
+          <Box flexDirection="column">
+            <Input key="source-query" label={t('Search')} placeholder={t('Name or HTTPS URL')} submitLabel={t('find')}
+              onSubmit={query => void act(P => K.browseSources(P, menu, selected, query))()} />
+            {!busy && selected.connectorId && !menu.items.length && <Text dimColor>{t('No matching sources.')}</Text>}
+            {menu.items.map((item, i) => <Button key={'source-' + i} label={item.title || item.url}
+              onPress={act(P => K.validateSource(P, menu, item))} />)}
+            {menu.cursor && <Button key="next-sources" label={t('More sources')} onPress={act(P => K.browseSources(P, menu, selected, menu.query, menu.cursor))} />}
+          </Box>
+        )}
+      </Box>
+    </Box>
+  )
+}
+
 async function drawKana($: EngineInterface, els: Els, surface: string, view: { bodyColumns: number; placement?: string }) {
   // Reading it draws the pane again as translations land.
   const translated = await read($, translatedAtom)
@@ -301,86 +350,98 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   const atHome = screen !== 'blueprint' && (!selection?.kanaSessionId || screen === 'sessions' || screen === 'blueprints')
   const phase = review?.phase ?? delivery?.phase
   const rail = phaseRail(phase)
-  const where = !selection ? 'Kana' : atHome ? say(selection.workspaceTitle) : [say(selection.workspaceTitle), say(selection.outcomeName ?? '')].filter(Boolean).join(' › ')
-  const sub = !selection
-    ? t('Pick a workspace to follow')
-    : atHome
-      ? t('Pick an Outcome or a workspace session')
-      : [
-        phase ? rail.label : '',
-        // A Blueprint opened from the Outcome tree is in no session.
-        selection.kanaSessionId ? t('{0} session · {1}', tr(selection.sessionType ?? 'session'), say(selection.sessionTitle ?? '')) : tr('Blueprint'),
-        // Her reply lands under its step when she finishes.
-        turn?.messageId && !TERMINAL.has(turn.status) ? t('Kana is replying') : '',
-      ].filter(Boolean).join('  ·  ')
+  const sessionHeading = () => {
+    const where = !selection ? 'Kana' : atHome ? say(selection.workspaceTitle) : [say(selection.workspaceTitle), say(selection.outcomeName ?? '')].filter(Boolean).join(' › ')
+    const sub = !selection
+      ? t('Pick a workspace to follow')
+      : atHome
+        ? t('Pick an Outcome or a workspace session')
+        : [
+          phase ? rail.label : '',
+          // A Blueprint opened from the Outcome tree is in no session.
+          selection.kanaSessionId ? t('{0} session · {1}', tr(selection.sessionType ?? 'session'), say(selection.sessionTitle ?? '')) : tr('Blueprint'),
+          // Her reply lands under its step when she finishes.
+          turn?.messageId && !TERMINAL.has(turn.status) ? t('Kana is replying') : '',
+        ].filter(Boolean).join('  ·  ')
+    return { where, sub }
+  }
+  const { where, sub } = sessionHeading()
   // Everything that waits on the person is counted; the bar leads with the
   // first of it this screen does not already hold in view.
   const heldGaps = await read($, gapsAtom)
-  const outcomeInView = review?.outcomeId ?? selection?.outcomeId
-  const gapsInView = heldGaps && selection && heldGaps.conversationId === selection.conversationId && outcomeInView ? heldGaps.byOutcome[outcomeInView] ?? [] : []
-  const allWaiting = waitingOnYou(review, round, gapsInView)
-  const waiting = allWaiting.filter(item =>
-    !(screen === 'blueprint' && item.kind === 'blueprint' && item.artifactId === heldBlueprint?.artifactId) &&
-    // Kana's question and decisions stay in the bar on the steps screen too:
-    // hiding them there left the person blocked with nothing above the steps
-    // saying so (2026-12-18). The press scrolls to them under their step.
-    !(screen === 'review' && item.kind === 'decision'))
-  const first = waiting[0]
-  // The press opens the step that holds what waits, even one the person folded.
-  const openAsks = async (P: Port, isBlueprint = false) => {
-    if (!session?.steps) return
-    const steps = stepsNow(session, chat, review, replying, listed)
-    const home = isBlueprint
-      ? steps.steps.find(step => step.id === BLUEPRINT_REVIEW_STEP) ?? asksStep(steps, chat, round, review)
-      : asksStep(steps, chat, round, review)
-    if (home) await P.state.openSteps.set(choices => chooseOpen(choices, home.id, true))
-  }
-  const lead = first
-    ? first.kind === 'gap'
-      ? act(async P => {
-        await K.showGaps(P, first.outcomeId!)
-        scrollTo({ key: `tree-q-${first.outcomeId}` })
-      })
-      : first.kind === 'round'
-      ? act(async P => {
-        await K.show(P, hasSteps ? 'steps' : 'review')
-        await openAsks(P)
-        scrollTo({ key: 'round' })
-      })
-      : first.kind === 'blueprint'
-        ? hasSteps
-          // Its row sits under a step of this session: go there, not to the Overview.
-          ? act(async P => {
-            await K.show(P, 'steps')
-            await openAsks(P, true)
-            scrollTo({ key: `step-bp-${first.artifactId}` })
-          })
-          : openBlueprint(first.artifactId!)
-        : act(async P => {
+  const pendingActions = () => {
+    const outcomeInView = review?.outcomeId ?? selection?.outcomeId
+    const gapsInView = heldGaps && selection && heldGaps.conversationId === selection.conversationId && outcomeInView ? heldGaps.byOutcome[outcomeInView] ?? [] : []
+    const allWaiting = waitingOnYou(review, round, gapsInView)
+    const waiting = allWaiting.filter(item =>
+      !(screen === 'blueprint' && item.kind === 'blueprint' && item.artifactId === heldBlueprint?.artifactId) &&
+      // Kana's question and decisions stay in the bar on the steps screen too:
+      // hiding them there left the person blocked with nothing above the steps
+      // saying so (2026-12-18). The press scrolls to them under their step.
+      !(screen === 'review' && item.kind === 'decision'))
+    const first = waiting[0]
+    // The press opens the step that holds what waits, even one the person folded.
+    const openAsks = async (P: Port, isBlueprint = false) => {
+      if (!session?.steps) return
+      const steps = stepsNow(session, chat, review, replying, listed)
+      const home = isBlueprint
+        ? steps.steps.find(step => step.id === BLUEPRINT_REVIEW_STEP) ?? asksStep(steps, chat, round, review)
+        : asksStep(steps, chat, round, review)
+      if (home) await P.state.openSteps.set(choices => chooseOpen(choices, home.id, true))
+    }
+    const lead = first
+      ? first.kind === 'gap'
+        ? act(async P => {
+          await K.showGaps(P, first.outcomeId!)
+          scrollTo({ key: `tree-q-${first.outcomeId}` })
+        })
+        : first.kind === 'round'
+        ? act(async P => {
           await K.show(P, hasSteps ? 'steps' : 'review')
           await openAsks(P)
-          const action = review?.actions.find(item => `decision-${item.action}-${item.targetId}` === first.key)
-          if (action) scrollTo({ key: `a-${action.action}-${action.targetId}` })
+          scrollTo({ key: 'round' })
         })
-    : undefined
+        : first.kind === 'blueprint'
+          ? hasSteps
+            // Its row sits under a step of this session: go there, not to the Overview.
+            ? act(async P => {
+              await K.show(P, 'steps')
+              await openAsks(P, true)
+              scrollTo({ key: `step-bp-${first.artifactId}` })
+            })
+            : openBlueprint(first.artifactId!)
+          : act(async P => {
+            await K.show(P, hasSteps ? 'steps' : 'review')
+            await openAsks(P)
+            const action = review?.actions.find(item => `decision-${item.action}-${item.targetId}` === first.key)
+            if (action) scrollTo({ key: `a-${action.action}-${action.targetId}` })
+          })
+      : undefined
+    return { first, allWaiting, lead }
+  }
+  const { first, allWaiting, lead } = pendingActions()
   const listed = heldSessions && selection && heldSessions.conversationId === selection.conversationId ? heldSessions.items : []
   const map = workspaceMap(listed, heldSessions && selection && heldSessions.conversationId === selection.conversationId ? heldSessions.outcomes ?? [] : [])
-  const tabs = atHome ? [] : tabsBeside(map, session)
-  const onTab = tabs.find(tab => session && tab.sessionIds.includes(session.id))
-  const statusOf = (sessionId: string) => listed.find(item => item.id === sessionId)?.status ?? ''
-  const actions = (
-    <Box key="actions" flexDirection="row" gap={1} flexShrink={0}>
-      {chosenLanguage() === 'ja' && translated.isWorking && !isOriginal ? <Text key="translating" dimColor>{t('Translating…')}</Text> : null}
-      {chosenLanguage() === 'ja' && selection ? (
-        <Button key="translation" label={isOriginal ? BACK_TO_JAPANESE : t('Show in English')} dimColor onPress={async () => {
-          await update($, showsOriginalAtom, () => !isOriginal)
-          showOriginal(!isOriginal)
-          port?.after(0, () => void (port && K.reword(port).catch(() => undefined)))
-        }} />
-      ) : null}
-      <Button key="refresh" label={t('Refresh')} hotkey="r" dimColor onPress={refresh} />
-    </Box>
-  )
+  const sessionTabs = () => {
+    const tabs = atHome ? [] : tabsBeside(map, session)
+    const onTab = tabs.find(tab => session && tab.sessionIds.includes(session.id))
+    const statusOf = (sessionId: string) => listed.find(item => item.id === sessionId)?.status ?? ''
+    const actions = (
+      <Box key="actions" flexDirection="row" gap={1} flexShrink={0}>
+        {chosenLanguage() === 'ja' && translated.isWorking && !isOriginal ? <Text key="translating" dimColor>{t('Translating…')}</Text> : null}
+        {chosenLanguage() === 'ja' && selection ? (
+          <Button key="translation" label={isOriginal ? BACK_TO_JAPANESE : t('Show in English')} dimColor onPress={async () => {
+            await update($, showsOriginalAtom, () => !isOriginal)
+            showOriginal(!isOriginal)
+            port?.after(0, () => void (port && K.reword(port).catch(() => undefined)))
+          }} />
+        ) : null}
+        <Button key="refresh" label={t('Refresh')} hotkey="r" dimColor onPress={refresh} />
+      </Box>
+    )
+    return { tabs, onTab, statusOf, actions }
+  }
+  const { tabs, onTab, statusOf, actions } = sessionTabs()
   const tabButton = (key: string, label: string, status: string, isOn: boolean, onPress: () => Promise<void>, hotkey?: string) => {
     const look = STOP_LOOK(status)
     const here = isOn && (screen === 'steps' || screen === 'review')
@@ -394,227 +455,243 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       </Button>
     )
   }
-  const openHere = hasSteps ? go('steps', K.loadChat) : go('review', K.loadOverview)
-  const careSplit = onTab?.careId && onTab.sessionIds.some(id => id !== onTab.careId) ? onTab : undefined
-  const header = (
-    <Box key="header" flexDirection="column" gap={1}>
-      <Box flexDirection="row" justifyContent="space-between" gap={1}>
-        <Box flexDirection="column" flexShrink={1}>
-          <Text bold wrap="truncate-end">{where}</Text>
-          <Text dimColor wrap="truncate-end">{sub}</Text>
-        </Box>
-        {!isNarrow && actions}
-      </Box>
-      {!atHome && first && lead && (
-        <Box key="waiting" flexDirection="column" borderStyle="round" borderColor="warning" paddingX={1}>
-          <Text wrap="truncate-end">
-            <Text bold color="warning">{allWaiting.length > 1 ? t('Waiting on you · {0}', allWaiting.length) : t('Waiting on you')}</Text>
-            {'  '}{first.title}<Text dimColor> · {first.detail}</Text>
-          </Text>
-          <Box flexDirection="row" flexWrap="wrap" gap={1}>
-            <Button key="waiting-primary" label={first.actionLabel} variant="primary" autoFocus onPress={lead} />
-            {allWaiting.length > 1 && !hasSteps && screen !== 'review' && (
-              <Button key="waiting-all" label={t('All {0} on Overview', allWaiting.length)} dimColor onPress={go('review', K.loadOverview)} />
-            )}
+  const sessionHeader = () => {
+    const openHere = hasSteps ? go('steps', K.loadChat) : go('review', K.loadOverview)
+    const careSplit = onTab?.careId && onTab.sessionIds.some(id => id !== onTab.careId) ? onTab : undefined
+    const header = (
+      <Box key="header" flexDirection="column" gap={1}>
+        <Box flexDirection="row" justifyContent="space-between" gap={1}>
+          <Box flexDirection="column" flexShrink={1}>
+            <Text bold wrap="truncate-end">{where}</Text>
+            <Text dimColor wrap="truncate-end">{sub}</Text>
           </Box>
+          {!isNarrow && actions}
         </Box>
-      )}
-      {(!atHome || isNarrow) && (
-        <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1}>
-          {!atHome && selection && (
-            <Box key="tabs" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={0}>
-              <Button key="to-outcomes" plain label={t('Back to {0}', say(selection.workspaceTitle))} hotkey="0" onPress={toOutcomes}>
-                <Text dimColor>‹ {say(selection.workspaceTitle)}</Text>
-              </Button>
-              {tabs.map((tab, index) =>
-                tabButton(`tab-${tab.sessionIds[0]}`, tab.label, tab.status, tab === onTab, tab === onTab ? openHere : openSession(tab.sessionId), index < 9 ? String(index + 1) : undefined))}
-            </Box>
-          )}
-          {isNarrow && actions}
-        </Box>
-      )}
-      {careSplit && session && (
-        <Box key="care" flexDirection="row" flexWrap="wrap" columnGap={2}>
-          <Text dimColor>{t('In this task')}</Text>
-          {tabButton('task-work', t('Task work'), statusOf(careSplit.sessionId === careSplit.careId ? '' : careSplit.sessionId), session.id !== careSplit.careId,
-            session.id !== careSplit.careId ? openHere : openSession(careSplit.sessionId), 'w')}
-          {tabButton('task-care', t('PR Care'), statusOf(careSplit.careId!), session.id === careSplit.careId,
-            session.id === careSplit.careId ? openHere : openSession(careSplit.careId!), 'c')}
-        </Box>
-      )}
-      {busy ? <Progress label={busy} /> : null}
-      {notice ? <Text color="warning">{notice}</Text> : null}
-    </Box>
-  )
-
-  let top: unknown = null
-  let body: unknown = null
-
-  if (screen === 'home' || screen === 'workspaces' || !selection) {
-    const workspaces = await read($, workspacesAtom)
-    const filter = await read($, filterAtom)
-    const shown = matchWorkspaces(workspaces?.items ?? [], filter).slice(0, 12)
-    top = (
-      <Box key="pick-head" flexDirection="column">
-        <Box flexDirection="row" gap={1}>
-          <Text bold>{t('Pick a workspace')}</Text>
-          <Button key="new-workspace" label={t('New workspace')} onPress={act(P => K.pickTarget(P, ''))} />
-        </Box>
-        <els.Input key="filter" label={t('Name')} placeholder={t('Type part of its name')} value={filter} submitLabel={t('find')}
-          onInput={value => void act(P => P.state.workspaceFilter.set(() => value))()}
-          onSubmit={value => void act(P => P.state.workspaceFilter.set(() => value))()} />
-        {isPhone && <Text dimColor>{t('Or type /kana and the workspace name.')}</Text>}
-      </Box>
-    )
-    body = (
-      <Box flexDirection="column">
-        {!busy && !workspaces?.items.length && <Text dimColor>{t('New to Kana? Run /kana setup to check sign-in and machines.')}</Text>}
-        {!workspaces && !busy && <Button key="load-workspaces" label={t('Show my workspaces')} variant="primary" onPress={act(P => K.loadWorkspaces(P))} />}
-        {shown.map(item => (
-          <Button key={`ws-${item.conversationId}`} plain onPress={act(P => K.chooseWorkspace(P, item))}>
-            {item.conversationId === selection?.conversationId ? '● ' : '○ '}{say(item.title)} <Text dimColor>{item.lastActivityAt.slice(0, 10)}</Text>
-          </Button>
-        ))}
-        {workspaces && shown.length === 0 && <Text dimColor>{t(workspaces.hasMore ? 'No workspace has that in its name among those read so far.' : 'No workspace has that in its name.')}</Text>}
-        {workspaces?.hasMore && <Button key="more-workspaces" label={t('Read more ({0} of {1})', workspaces.items.length, workspaces.total)} onPress={act(P => K.loadWorkspaces(P, true))} />}
-      </Box>
-    )
-  } else if (atHome) {
-    // One count runs through the workspace's sessions, then its Outcomes.
-    const hotkeyAt = (index: number) => (index < 9 ? String(index + 1) : undefined)
-    const known = ofSelection(heldSessions) ? heldSessions!.outcomes ?? [] : []
-    const overviewOf = (outcomeId: string) => known.find(item => item.outcomeId === outcomeId)
-    const tree_: TreeView = {
-      open: new Set(await read($, openTreeAtom)),
-      journeys: (await read($, taskJourneysAtom)) ?? {},
-      toggle: (node, task) => act(P => K.toggleTree(P, node, task)),
-      openBlueprint: (artifactId, outcomeId) => act(async P => {
-        await K.openBlueprint(P, artifactId, outcomeId)
-        await drawOpened(P, artifactId)
-      }),
-      gaps: heldGaps && selection && heldGaps.conversationId === selection.conversationId ? heldGaps.byOutcome : {},
-      answer: (gap, words) => act(P => K.answerGap(P, gap.outcomeId, gap.gapId, words)),
-    }
-    top = (
-      <Box key="home-head" flexDirection="row" flexWrap="wrap" justifyContent="flex-end" gap={1}>
-        <Button key="switch-workspace" label={t('Change workspace')} dimColor onPress={go('workspaces', K.loadWorkspaces)} />
-      </Box>
-    )
-    body = (
-      <Box flexDirection="column" gap={1}>
-        {!ofSelection(heldSessions) && !busy && <Button key="load-sessions" label={t('Show the Outcomes')} variant="primary" onPress={act(P => K.loadSessions(P))} />}
-        {map.shared.length > 0 && (
-          <Box key="shared" flexDirection="column">
-            <Text bold>{t('Workspace')}</Text>
-            <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
-              {map.shared.map((tab, index) =>
-                tabButton(`shared-${tab.sessionIds[0]}`, tab.label, tab.status, Boolean(session && tab.sessionIds.includes(session.id)), openSession(tab.sessionId), hotkeyAt(index)))}
+        {!atHome && first && lead && (
+          <Box key="waiting" flexDirection="column" borderStyle="round" borderColor="warning" paddingX={1}>
+            <Text wrap="truncate-end">
+              <Text bold color="warning">{allWaiting.length > 1 ? t('Waiting on you · {0}', allWaiting.length) : t('Waiting on you')}</Text>
+              {'  '}{first.title}<Text dimColor> · {first.detail}</Text>
+            </Text>
+            <Box flexDirection="row" flexWrap="wrap" gap={1}>
+              <Button key="waiting-primary" label={first.actionLabel} variant="primary" autoFocus onPress={lead} />
+              {allWaiting.length > 1 && !hasSteps && screen !== 'review' && (
+                <Button key="waiting-all" label={t('All {0} on Overview', allWaiting.length)} dimColor onPress={go('review', K.loadOverview)} />
+              )}
             </Box>
           </Box>
         )}
-        {ofSelection(heldSessions) && (
-          <Box key="outcomes" flexDirection="column">
-            <Text bold>{t('Outcomes')} <Text dimColor>· {map.outcomes.length}</Text></Text>
-            {map.outcomes.length === 0 && <Text dimColor>{t('This workspace has no Outcome yet.')}</Text>}
-            {map.outcomes.map((outcome, index) => {
-              // Not started: no session to open, so a line, not a button.
-              const tree = outcomeTree(els, overviewOf(outcome.outcomeId), tree_)
-              if (!outcome.currentId)
+        {(!atHome || isNarrow) && (
+          <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1}>
+            {!atHome && selection && (
+              <Box key="tabs" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={0}>
+                <Button key="to-outcomes" plain label={t('Back to {0}', say(selection.workspaceTitle))} hotkey="0" onPress={toOutcomes}>
+                  <Text dimColor>‹ {say(selection.workspaceTitle)}</Text>
+                </Button>
+                {tabs.map((tab, index) =>
+                  tabButton(`tab-${tab.sessionIds[0]}`, tab.label, tab.status, tab === onTab, tab === onTab ? openHere : openSession(tab.sessionId), index < 9 ? String(index + 1) : undefined))}
+              </Box>
+            )}
+            {isNarrow && actions}
+          </Box>
+        )}
+        {careSplit && session && (
+          <Box key="care" flexDirection="row" flexWrap="wrap" columnGap={2}>
+            <Text dimColor>{t('In this task')}</Text>
+            {tabButton('task-work', t('Task work'), statusOf(careSplit.sessionId === careSplit.careId ? '' : careSplit.sessionId), session.id !== careSplit.careId,
+              session.id !== careSplit.careId ? openHere : openSession(careSplit.sessionId), 'w')}
+            {tabButton('task-care', t('PR Care'), statusOf(careSplit.careId!), session.id === careSplit.careId,
+              session.id === careSplit.careId ? openHere : openSession(careSplit.careId!), 'c')}
+          </Box>
+        )}
+        {busy ? <Progress label={busy} /> : null}
+        {notice ? <Text color="warning">{notice}</Text> : null}
+      </Box>
+    )
+    return header
+  }
+  const header = sessionHeader()
+
+  const renderScreen = async () => {
+    let top: unknown = null
+    let body: unknown = null
+
+    if (screen === 'home' || screen === 'workspaces' || !selection) {
+      const workspaces = await read($, workspacesAtom)
+      const filter = await read($, filterAtom)
+      const shown = matchWorkspaces(workspaces?.items ?? [], filter).slice(0, 12)
+      top = (
+        <Box key="pick-head" flexDirection="column">
+          <Box flexDirection="row" gap={1}>
+            <Text bold>{t('Pick a workspace')}</Text>
+            <Button key="new-workspace" label={t('New workspace')} onPress={act(P => K.pickTarget(P, ''))} />
+          </Box>
+          <els.Input key="filter" label={t('Name')} placeholder={t('Type part of its name')} value={filter} submitLabel={t('find')}
+            onInput={value => void act(P => P.state.workspaceFilter.set(() => value))()}
+            onSubmit={value => void act(P => P.state.workspaceFilter.set(() => value))()} />
+          {isPhone && <Text dimColor>{t('Or type /kana and the workspace name.')}</Text>}
+        </Box>
+      )
+      body = (
+        <Box flexDirection="column">
+          {!busy && !workspaces?.items.length && <Text dimColor>{t('New to Kana? Run /kana setup to check sign-in and machines.')}</Text>}
+          {!workspaces && !busy && <Button key="load-workspaces" label={t('Show my workspaces')} variant="primary" onPress={act(P => K.loadWorkspaces(P))} />}
+          {shown.map(item => (
+            <Button key={`ws-${item.conversationId}`} plain onPress={act(P => K.chooseWorkspace(P, item))}>
+              {item.conversationId === selection?.conversationId ? '● ' : '○ '}{say(item.title)} <Text dimColor>{item.lastActivityAt.slice(0, 10)}</Text>
+            </Button>
+          ))}
+          {workspaces && shown.length === 0 && <Text dimColor>{t(workspaces.hasMore ? 'No workspace has that in its name among those read so far.' : 'No workspace has that in its name.')}</Text>}
+          {workspaces?.hasMore && <Button key="more-workspaces" label={t('Read more ({0} of {1})', workspaces.items.length, workspaces.total)} onPress={act(P => K.loadWorkspaces(P, true))} />}
+        </Box>
+      )
+    } else if (atHome) {
+      // One count runs through the workspace's sessions, then its Outcomes.
+      const hotkeyAt = (index: number) => (index < 9 ? String(index + 1) : undefined)
+      const known = ofSelection(heldSessions) ? heldSessions!.outcomes ?? [] : []
+      const overviewOf = (outcomeId: string) => known.find(item => item.outcomeId === outcomeId)
+      const tree_: TreeView = {
+        open: new Set(await read($, openTreeAtom)),
+        journeys: (await read($, taskJourneysAtom)) ?? {},
+        toggle: (node, task) => act(P => K.toggleTree(P, node, task)),
+        openBlueprint: (artifactId, outcomeId) => act(async P => {
+          await K.openBlueprint(P, artifactId, outcomeId)
+          await drawOpened(P, artifactId)
+        }),
+        gaps: heldGaps && selection && heldGaps.conversationId === selection.conversationId ? heldGaps.byOutcome : {},
+        answer: (gap, words) => act(P => K.answerGap(P, gap.outcomeId, gap.gapId, words)),
+      }
+      top = (
+        <Box key="home-head" flexDirection="row" flexWrap="wrap" justifyContent="flex-end" gap={1}>
+          <Button key="switch-workspace" label={t('Change workspace')} dimColor onPress={go('workspaces', K.loadWorkspaces)} />
+        </Box>
+      )
+      body = (
+        <Box flexDirection="column" gap={1}>
+          {!ofSelection(heldSessions) && !busy && <Button key="load-sessions" label={t('Show the Outcomes')} variant="primary" onPress={act(P => K.loadSessions(P))} />}
+          {map.shared.length > 0 && (
+            <Box key="shared" flexDirection="column">
+              <Text bold>{t('Workspace')}</Text>
+              <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
+                {map.shared.map((tab, index) =>
+                  tabButton(`shared-${tab.sessionIds[0]}`, tab.label, tab.status, Boolean(session && tab.sessionIds.includes(session.id)), openSession(tab.sessionId), hotkeyAt(index)))}
+              </Box>
+            </Box>
+          )}
+          {ofSelection(heldSessions) && (
+            <Box key="outcomes" flexDirection="column">
+              <Text bold>{t('Outcomes')} <Text dimColor>· {map.outcomes.length}</Text></Text>
+              {map.outcomes.length === 0 && <Text dimColor>{t('This workspace has no Outcome yet.')}</Text>}
+              {map.outcomes.map((outcome, index) => {
+                // Not started: no session to open, so a line, not a button.
+                const tree = outcomeTree(els, overviewOf(outcome.outcomeId), tree_)
+                if (!outcome.currentId)
+                  return (
+                    <Box key={`node-${outcome.outcomeId}`} flexDirection="column">
+                      <Box key={`waiting-${outcome.outcomeId}`} flexDirection="row" gap={1}>
+                        <Text dimColor>○</Text>
+                        <Box flexDirection="column" flexShrink={1}>
+                          <Text wrap="truncate-end">{say(outcome.name)}</Text>
+                          <Text dimColor wrap="truncate-end">{phaseLabel(outcome.status)}{t(' · no session yet')}</Text>
+                        </Box>
+                      </Box>
+                      {tree as never}
+                    </Box>
+                  )
+                const look = STOP_LOOK(outcome.status)
+                const now = outcome.tabs.find(tab => tab.sessionIds.includes(outcome.currentId))
+                const isOn = session?.outcomeId === outcome.outcomeId
+                const hotkey = hotkeyAt(map.shared.length + index)
                 return (
                   <Box key={`node-${outcome.outcomeId}`} flexDirection="column">
-                    <Box key={`waiting-${outcome.outcomeId}`} flexDirection="row" gap={1}>
-                      <Text dimColor>○</Text>
-                      <Box flexDirection="column" flexShrink={1}>
-                        <Text wrap="truncate-end">{say(outcome.name)}</Text>
-                        <Text dimColor wrap="truncate-end">{phaseLabel(outcome.status)}{t(' · no session yet')}</Text>
+                    <Button key={`outcome-${outcome.outcomeId}`} plain label={`${say(outcome.name)}, ${look.word}`} {...(hotkey ? { hotkey } : {})} onPress={openSession(outcome.currentId)}>
+                      <Box flexDirection="row" gap={1}>
+                        <Text color={look.color} {...(look.color ? {} : { dimColor: true })}>{look.mark}</Text>
+                        <Box flexDirection="column" flexShrink={1}>
+                          <Text bold={isOn} wrap="truncate-end">{say(outcome.name)}</Text>
+                          <Text dimColor wrap="truncate-end">{outcome.tabs.map(tab => tab.label.replace(`${t('Task')} · `, '')).join(' · ')}{now ? t('  ·  now {0}', now.label) : ''}</Text>
+                        </Box>
                       </Box>
-                    </Box>
+                    </Button>
                     {tree as never}
                   </Box>
                 )
-              const look = STOP_LOOK(outcome.status)
-              const now = outcome.tabs.find(tab => tab.sessionIds.includes(outcome.currentId))
-              const isOn = session?.outcomeId === outcome.outcomeId
-              const hotkey = hotkeyAt(map.shared.length + index)
-              return (
-                <Box key={`node-${outcome.outcomeId}`} flexDirection="column">
-                  <Button key={`outcome-${outcome.outcomeId}`} plain label={`${say(outcome.name)}, ${look.word}`} {...(hotkey ? { hotkey } : {})} onPress={openSession(outcome.currentId)}>
-                    <Box flexDirection="row" gap={1}>
-                      <Text color={look.color} {...(look.color ? {} : { dimColor: true })}>{look.mark}</Text>
-                      <Box flexDirection="column" flexShrink={1}>
-                        <Text bold={isOn} wrap="truncate-end">{say(outcome.name)}</Text>
-                        <Text dimColor wrap="truncate-end">{outcome.tabs.map(tab => tab.label.replace(`${t('Task')} · `, '')).join(' · ')}{now ? t('  ·  now {0}', now.label) : ''}</Text>
-                      </Box>
-                    </Box>
-                  </Button>
-                  {tree as never}
-                </Box>
-              )
-            })}
-          </Box>
-        )}
-      </Box>
-    )
-  } else if (screen === 'steps' && hasSteps) {
-    body = sessionStepsView(els, {
-      session: session!,
-      sessions: listed,
-      chat,
-      review,
-      round,
-      picks: await read($, picksAtom),
-      openSteps: await read($, openStepsAtom),
-      showEarlier: await read($, showEarlierStepsAtom),
-      expanded,
-      olderShown,
-      replying,
-      openBlueprint,
-    })
-  } else if (screen === 'blueprint') {
-    if (heldBlueprint) {
-      const view = blueprintView(els, Svg, heldBlueprint, {
-        page: await read($, pageAtom),
-        section: await read($, sectionAtom),
-        zoom: await read($, zoomAtom),
-        group: await read($, groupAtom),
-        screens: await read($, screensAtom),
+              })}
+            </Box>
+          )}
+        </Box>
+      )
+    } else if (screen === 'steps' && hasSteps) {
+      body = sessionStepsView(els, {
+        session: session!,
+        sessions: listed,
+        chat,
+        review,
+        round,
+        picks: await read($, picksAtom),
+        openSteps: await read($, openStepsAtom),
+        showEarlier: await read($, showEarlierStepsAtom),
+        expanded,
+        olderShown,
+        replying,
+        openBlueprint,
+      })
+    } else if (screen === 'blueprint') {
+      if (heldBlueprint) {
+        const view = blueprintView(els, Svg, heldBlueprint, {
+          page: await read($, pageAtom),
+          section: await read($, sectionAtom),
+          zoom: await read($, zoomAtom),
+          group: await read($, groupAtom),
+          screens: await read($, screensAtom),
+          capability: await read($, capabilityAtom),
+          selection,
+          columns: width,
+          isPhone,
+          drawsPicture,
+          showsScreens: true,
+          showsCards: await read($, showsCardsAtom),
+          from: await read($, blueprintFromAtom),
+        })
+        top = view.top
+        body = view.body
+      } else body = <Text dimColor>{t('No Blueprint open.')}</Text>
+    } else {
+      // The Overview; also where a screen this version no longer has lands.
+      body = overviewView(els, {
+        review,
+        round: round ? roundView(els, round, await read($, picksAtom)) : null,
+        hasRound: Boolean(round),
+        delivery,
+        chat,
+        rail,
+        busy,
         capability: await read($, capabilityAtom),
         selection,
-        columns: width,
-        isPhone,
-        drawsPicture,
-        showsScreens: true,
-        showsCards: await read($, showsCardsAtom),
-        from: await read($, blueprintFromAtom),
+        expanded,
+        olderShown,
+        replying,
+        openBlueprint,
       })
-      top = view.top
-      body = view.body
-    } else body = <Text dimColor>{t('No Blueprint open.')}</Text>
-  } else {
-    // The Overview; also where a screen this version no longer has lands.
-    body = overviewView(els, {
-      review,
-      round: round ? roundView(els, round, await read($, picksAtom)) : null,
-      hasRound: Boolean(round),
-      delivery,
-      chat,
-      rail,
-      busy,
-      capability: await read($, capabilityAtom),
-      selection,
-      expanded,
-      olderShown,
-      replying,
-      openBlueprint,
-    })
+    }
+    return { top, body }
   }
-
   const composer = await read($, composerAtom)
+  const sources = await read($, sourcesAtom)
+  if (sources) {
+    const destination = () => {
+      if (sources.session && selection?.kanaSessionId === sources.session.kanaSessionId && selection.conversationId === sources.session.conversationId)
+        return [selection.workspaceTitle, selection.sessionTitle].filter(Boolean).join(' · ')
+      if (composer?.kind === 'new' && sources.draft === composer.id) return composer.title || t('New workspace')
+      return null
+    }
+    const title = destination()
+    if (title) return sourcesView(els, sources, busy, notice, title)
+  }
   const cancel = act(P => P.state.composer.set(() => null))
-  if (composer?.kind === 'new') {
-    const draft = composer
+  const newWorkspace = (draft: Extract<typeof composer, { kind: 'new' }>) => {
     const locked = inFlight.includes('create-workspace')
-    const edit = (patch: Partial<Pick<typeof draft, 'title' | 'goal' | 'choice' | 'model'>>) =>
+    const edit = (patch: Partial<Pick<typeof draft, 'title' | 'goal' | 'choice' | 'model' | 'sources'>>) =>
       act(P => P.state.composer.set(old => old?.kind === 'new' && !locked ? { ...old, ...patch, id: K.draftId() } : old))
     const target = draft.choice === undefined ? undefined : draft.choices[draft.choice]
     return (
@@ -623,11 +700,19 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           <Text bold>{t('New workspace')}</Text>
           {!locked && <Button key="cancel-new" label={t('Cancel')} onPress={cancel} />}
         </Box>
-        <els.Input key="new-title" label={t('Name')} value={draft.title} placeholder={t('Reading Club')} submitLabel={t('save')}
+        <els.Input key="new-title" label={t('Vision title')} value={draft.title} placeholder={t('Reading Club')} submitLabel={t('save')}
           onInput={title => void edit({ title })()} onSubmit={title => void edit({ title })()} />
-        <els.Input key="new-goal" label={t('First message')} value={draft.goal} placeholder={t('What would you like to do?')} submitLabel={t('save')}
+        <els.Input key="new-goal" rows={3} label={t('Vision description')} value={draft.goal} placeholder={t('What would you like to do?')} submitLabel={t('save')}
           onInput={goal => void edit({ goal })()} onSubmit={goal => void edit({ goal })()} />
+        <Text dimColor>{t('Kana starts the conversation with this description.')}</Text>
+        <Box flexDirection="row" flexWrap="wrap" gap={1}>
+          {!locked && draft.sources.length < 30 && <Button key="add-context" label={'+ ' + t('Sources')} onPress={act(P => K.openSources(P))} />}
+          {draft.sources.map((item, i) => <Button key={'remove-source-' + i} label={'× ' + (item.title || item.url) + ' · ' + item.contextMode}
+            onPress={edit({ sources: draft.sources.filter((_, n) => n !== i) })} />)}
+        </Box>
         <Box key="machines" flexDirection="column" overflowY="scroll" gap={1}>
+          {draft.choices.length > 0 && <Button key="auto-target" label={(target ? '' : '● ') + t('Automatic agent selection')}
+            onPress={edit({ choice: undefined, model: undefined })} />}
           {!draft.choices.length && <Text>{t('No runtime is ready. Connect a machine in Kana, then run /kana setup again.')}</Text>}
           {[...new Set(draft.choices.map(item => item.machineId))].map((id, i) => (
             <Box key={'machine-' + i} flexDirection="column">
@@ -649,38 +734,51 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         </Box>
         {notice && <Text color="warning">{notice}</Text>}
         {target && <Text>{[target.name, target.runtimeType, draft.model].filter(Boolean).join(' · ')}</Text>}
-        {locked ? <Text>{t('Starting Vision')}</Text> : target && draft.title.trim() && draft.goal.trim()
+        {locked ? <Text>{t('Starting Vision')}</Text> : K.canCreate(draft)
           ? <Button key="create-workspace" label={t('Create workspace and start Vision')} variant="primary" onPress={act(P => K.createWorkspace(P, draft))} />
-          : <Text dimColor>{t('Enter a name and a first message, then choose a runtime.')}</Text>}
+          : <Text dimColor>{t('Enter a Vision title (up to 500 characters) and description (up to 20,000).')}</Text>}
       </Box>
     )
   }
-  const current = session?.runtime
-  const picker = composer && selection && selection.conversationId === composer.conversationId && session?.id === composer.kanaSessionId ? composer : null
-  const targetBar = selection && session && !atHome && (screen === 'steps' || screen === 'review') && current && (
-    <Box flexDirection="column">
-      <Box flexDirection="row" flexWrap="wrap" gap={1}>
-        <Text bold>{'@kana'}</Text>
-        <Text dimColor>{picker?.next ? current.runtimeType + ' → ' + picker.next : [current.runtimeType, current.model].filter(Boolean).join(' · ')}</Text>
-        {session.sessionType === 'vision' && session.status === 'active' && !replying &&
-          <Button key="choose-runtime" label={t('Runtime')} onPress={act(P => K.pickTarget(P, '', {
-            conversationId: selection.conversationId, kanaSessionId: session.id, current,
-          }))} />}
-        {picker && <Button key="cancel-runtime" label={t('Cancel')} onPress={cancel} />}
-      </Box>
-      {picker && !picker.next && <Box flexDirection="column">
-        <Text>{picker.choices[0]?.name || t('No runtime is ready on this machine.')}</Text>
+  if (composer?.kind === 'new') return newWorkspace(composer)
+  const runtimeControls = () => {
+    const current = session?.runtime
+    const picker = composer && selection && selection.conversationId === composer.conversationId && session?.id === composer.kanaSessionId ? composer : null
+    const targetBar = selection && session && !atHome && (screen === 'steps' || screen === 'review') && current && (
+      <Box flexDirection="column">
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
-          {picker.choices.map((item, i) => <Button key={'runtime-' + i}
-            label={(item.runtimeType === current.runtimeType ? '● ' : '') + item.runtimeType}
-            onPress={act(P => P.state.composer.set(old => old?.kind === 'switch' && old.kanaSessionId === picker.kanaSessionId
-              ? item.runtimeType === current.runtimeType ? null : { ...picker, next: item.runtimeType } : old))} />)}
+          <Text bold>{'Kana'}</Text>
+          <Text dimColor>{picker?.next ? current.runtimeType + ' → ' + picker.next : [current.runtimeType, current.model].filter(Boolean).join(' · ')}</Text>
+          {session.sessionType === 'vision' && session.status === 'active' && !replying &&
+            <Button key="choose-runtime" label={t('Runtime')} onPress={act(P => K.pickTarget(P, '', {
+              conversationId: selection.conversationId, kanaSessionId: session.id, current,
+            }))} />}
+          <Button key="session-sources" label={t('Sources')} onPress={act(P => K.openSources(P, {
+            conversationId: selection.conversationId, kanaSessionId: session.id,
+          }))} />
+          {picker && <Button key="cancel-runtime" label={t('Cancel')} onPress={cancel} />}
         </Box>
-        <Text dimColor>{t('To use another machine, start a new workspace with /kana new.')}</Text>
-      </Box>}
-      {picker?.next && <Text color="warning">{t('Send @kana followed by your message to switch to the default model for {0}.', picker.next)}</Text>}
-    </Box>
-  )
+        {picker && !picker.next && <Box flexDirection="column">
+          <Text>{picker.choices[0]?.name || t('No runtime is ready on this machine.')}</Text>
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            {picker.choices.map((item, i) => <Button key={'runtime-' + i}
+              label={(item.runtimeType === current.runtimeType ? '● ' : '') + item.runtimeType}
+              onPress={act(P => P.state.composer.set(old => old?.kind === 'switch' && old.kanaSessionId === picker.kanaSessionId
+                ? item.runtimeType === current.runtimeType ? null : { ...picker, next: item.runtimeType } : old))} />)}
+          </Box>
+          <Text dimColor>{t('To use another machine, start a new workspace with /kana new.')}</Text>
+        </Box>}
+        {!isPhone && !replying && <els.Input key={'kana-message-' + session.id} label="@kana" placeholder={t('Message Kana directly')} submitLabel={t('send')}
+          onSubmit={message => void act(P => K.send(P, message.replace(/^@kana\b[:,]?\s*/i, ''), {
+            conversationId: selection.conversationId, kanaSessionId: session.id,
+          }))()} />}
+        {picker?.next && <Text color="warning">{t('Send @kana followed by your message to switch to the default model for {0}.', picker.next)}</Text>}
+      </Box>
+    )
+    return targetBar
+  }
+  const targetBar = runtimeControls()
+  const { top, body } = await renderScreen()
 
   // Drawing noted what has no translation yet: fetch it once this is on screen.
   if (hasWanted()) translate?.()
@@ -759,6 +857,7 @@ export const register: Register = (on, options) => {
         notice: { get: () => read($, noticeAtom), set: change => update($, noticeAtom, change) },
         busy: { get: () => read($, busyAtom), set: change => update($, busyAtom, change) },
         capability: { get: () => read($, capabilityAtom), set: change => update($, capabilityAtom, change) },
+        sources: { get: () => read($, sourcesAtom), set: change => update($, sourcesAtom, change) },
         composer: { get: () => read($, composerAtom), set: change => update($, composerAtom, change) },
         workspaceFilter: { get: () => read($, filterAtom), set: change => update($, filterAtom, change) },
         blueprintPage: { get: () => read($, pageAtom), set: change => update($, pageAtom, change) },
@@ -860,6 +959,12 @@ export const register: Register = (on, options) => {
     const name = e.args.trim()
     const P = port
     if (!P) return { text: t('Kana is still starting. Try /kana again in a moment.') }
+    const direct = /^send(?:\s+([\s\S]*))?$/i.exec(name)
+    if (direct) {
+      if (!PERSON_ORIGINS.includes(e.origin?.kind ?? '')) return { text: t('Send this message yourself in the Kana pane.') }
+      const result = await K.send(P, direct[1] ?? '', 'prompt')
+      return { text: result.isSent && !result.isMoved ? t('Sent to Kana.') : result.text, isTextDisplayOnly: true }
+    }
     if (/^setup$/i.test(name)) return { text: await K.setup(P) }
     const theme = /^theme(?:\s+(\S+))?$/i.exec(name)
     if (theme) {
@@ -882,8 +987,9 @@ export const register: Register = (on, options) => {
     const create = /^new(?:\s+(.+))?$/i.exec(name)
     if (create) {
       await K.pickTarget(P, create[1] ?? '')
-      return { text: t('Choose a machine and runtime in the Kana pane. Review the goal before starting Vision.') }
+      return { text: t('Check the Vision description and agent before starting.') }
     }
+    await P.state.sources.set(() => null)
     await P.state.composer.set(() => null)
     if (name) {
       const found = await K.findWorkspace(P, name)
@@ -920,7 +1026,7 @@ export const register: Register = (on, options) => {
     if (!addressed || !PERSON_ORIGINS.includes(e.origin.kind)) return next(e)
     const P = port
     if (!P) return { drop: t('Kana is still starting. Send it again in a moment.') }
-    const sent = await K.send(P, addressed[1] ?? "")
+    const sent = await K.send(P, addressed[1] ?? '', 'prompt')
     // A dropped prompt is restored by the terminal after this hook returns.
     // Only clear our own delivered message. The user may already be typing.
     if (sent.isSent && e.origin.kind === 'composer' && !e.attachments?.length) {
@@ -1794,73 +1900,77 @@ function blueprintView(
       {bp.confirmUrl && canApproveBlueprint(bp) && <Link key="confirm-blueprint" href={bp.confirmUrl} label={t('Confirm v{0} in your browser, then refresh here', bp.version)} />}
     </Box>
   )
-  const body = (
-    <Box flexDirection="column" gap={1}>
-      {bp.picture && Svg ? (
-        <Box key="picture-box" flexDirection="column">
-          {zooms}
-          <Box overflowX="scroll">
-            <Svg source={apart(() => wordPicture(bp.picture!.svg, say))} alt={t('{0} picture', tr(bp.title))} width={drawnWidth} height={Math.round((drawnWidth * bp.picture.height) / bp.picture.width)} isInteractive />
-          </Box>
-        </Box>
-      ) : isPictured && !Svg && !drawing ? (
-        <Text dimColor>{t("Kana's picture of this Blueprint shows in the desktop app and on the phone; the terminal draws its text.")}</Text>
-      ) : isPictured && Svg && !bp.pictureNote ? (
-        <Button key="picture" label={t("Show Kana's own picture")} onPress={act(P => K.loadPicture(P))} />
-      ) : null}
-      {hasScreens && live?.shot ? zooms : null}
-      {leadsWithPicture && drawing ? (
-        <Button key="cards" plain onPress={act(P => P.state.showsCards.set(is => !is))}>{view.showsCards ? '▾ ' : '▸ '}{t('The same as cards')}</Button>
-      ) : null}
-      {drawing && (!leadsWithPicture || view.showsCards) ? (inOneLanguage(() => drawingView(els, drawing, {
-        at: view.group,
-        columns: view.columns,
-        onGroup: index => act(async P => {
-          await P.state.blueprintGroup.set(() => index)
-          if (hasScreens && view.showsScreens) await K.loadScreen(P, view.drawsPicture)
-        }),
-        live,
-        zoom: view.zoom,
-        onTry: async (what, isShown = false) => {
-          if (port && shown) await K.tryScreen(port, shown, what, isShown)
-        },
-      })) as never) : null}
-      {hasScreens && screens?.note ? <Text dimColor>{screens.note}</Text> : null}
-      <Box key="ask" flexDirection="column">
-        <Input key={`ask-kana-${bp.artifactId}-v${bp.version}`} label={t('Ask Kana')} placeholder={part && !leadsWithPicture ? t('What should change on "{0}", or a question', say(part.title)) : t('What should change, or a question')} submitLabel={t('send')}
-          onSubmit={words => void (port && K.askAbout(port, bp, part && !leadsWithPicture ? part.title : '', words))} />
-      </Box>
-      {hasScreens && !view.isPhone ? <Button key="open-screens" label={t('Open the working screens in your browser')} dimColor onPress={act(P => K.openScreens(P))} /> : null}
-      {bp.pictureNote ? <Text dimColor>{bp.pictureNote}</Text> : null}
-      <Box key="sections" flexDirection="column">
-        {sections.map((section, index) => {
-          const isOpen = index === open
-          const split = isOpen ? pages(section.body) : []
-          const at = Math.min(Math.max(0, view.page), Math.max(0, split.length - 1))
-          const lines = section.body.split('\n').filter(line => line.trim()).length
-          return (
-            <Box key={`section-${index}`} flexDirection="column">
-              <Button key={`bp-section-${index}`} plain onPress={act(async P => {
-                await P.state.blueprintPage.set(() => 0)
-                await P.state.blueprintSection.set(() => (isOpen ? -1 : index))
-              })}>
-                {isOpen ? '▾ ' : '▸ '}{sayHeading(section.title)} <Text dimColor>{t(lines === 1 ? '{0} line' : '{0} lines', lines)}</Text>
-              </Button>
-              {isOpen && <Markdown key={`bp-page-${index}-${at}`} text={sayMarkdown(split[at] ?? '') || t('_Nothing more in this section._')} />}
-              {isOpen && split.length > 1 && (
-                <Box flexDirection="row" gap={1}>
-                  <Button key="page-prev" label={t('Previous')} onPress={act(P => P.state.blueprintPage.set(() => Math.max(0, at - 1)))} />
-                  <Text dimColor>{t('Part {0} of {1}', at + 1, split.length)}</Text>
-                  <Button key="page-next" label={t('Next')} onPress={act(P => P.state.blueprintPage.set(() => Math.min(split.length - 1, at + 1)))} />
-                </Box>
-              )}
+  const renderContent = () => {
+    const body = (
+      <Box flexDirection="column" gap={1}>
+        {bp.picture && Svg ? (
+          <Box key="picture-box" flexDirection="column">
+            {zooms}
+            <Box overflowX="scroll">
+              <Svg source={apart(() => wordPicture(bp.picture!.svg, say))} alt={t('{0} picture', tr(bp.title))} width={drawnWidth} height={Math.round((drawnWidth * bp.picture.height) / bp.picture.width)} isInteractive />
             </Box>
-          )
-        })}
+          </Box>
+        ) : isPictured && !Svg && !drawing ? (
+          <Text dimColor>{t("Kana's picture of this Blueprint shows in the desktop app and on the phone; the terminal draws its text.")}</Text>
+        ) : isPictured && Svg && !bp.pictureNote ? (
+          <Button key="picture" label={t("Show Kana's own picture")} onPress={act(P => K.loadPicture(P))} />
+        ) : null}
+        {hasScreens && live?.shot ? zooms : null}
+        {leadsWithPicture && drawing ? (
+          <Button key="cards" plain onPress={act(P => P.state.showsCards.set(is => !is))}>{view.showsCards ? '▾ ' : '▸ '}{t('The same as cards')}</Button>
+        ) : null}
+        {drawing && (!leadsWithPicture || view.showsCards) ? (inOneLanguage(() => drawingView(els, drawing, {
+          at: view.group,
+          columns: view.columns,
+          onGroup: index => act(async P => {
+            await P.state.blueprintGroup.set(() => index)
+            if (hasScreens && view.showsScreens) await K.loadScreen(P, view.drawsPicture)
+          }),
+          live,
+          zoom: view.zoom,
+          onTry: async (what, isShown = false) => {
+            if (port && shown) await K.tryScreen(port, shown, what, isShown)
+          },
+        })) as never) : null}
+        {hasScreens && screens?.note ? <Text dimColor>{screens.note}</Text> : null}
+        <Box key="ask" flexDirection="column">
+          <Input key={`ask-kana-${bp.artifactId}-v${bp.version}`} label={t('Ask Kana')} placeholder={part && !leadsWithPicture ? t('What should change on "{0}", or a question', say(part.title)) : t('What should change, or a question')} submitLabel={t('send')}
+            onSubmit={words => void (port && K.askAbout(port, bp, part && !leadsWithPicture ? part.title : '', words))} />
+        </Box>
+        {hasScreens && !view.isPhone ? <Button key="open-screens" label={t('Open the working screens in your browser')} dimColor onPress={act(P => K.openScreens(P))} /> : null}
+        {bp.pictureNote ? <Text dimColor>{bp.pictureNote}</Text> : null}
+        <Box key="sections" flexDirection="column">
+          {sections.map((section, index) => {
+            const isOpen = index === open
+            const split = isOpen ? pages(section.body) : []
+            const at = Math.min(Math.max(0, view.page), Math.max(0, split.length - 1))
+            const lines = section.body.split('\n').filter(line => line.trim()).length
+            return (
+              <Box key={`section-${index}`} flexDirection="column">
+                <Button key={`bp-section-${index}`} plain onPress={act(async P => {
+                  await P.state.blueprintPage.set(() => 0)
+                  await P.state.blueprintSection.set(() => (isOpen ? -1 : index))
+                })}>
+                  {isOpen ? '▾ ' : '▸ '}{sayHeading(section.title)} <Text dimColor>{t(lines === 1 ? '{0} line' : '{0} lines', lines)}</Text>
+                </Button>
+                {isOpen && <Markdown key={`bp-page-${index}-${at}`} text={sayMarkdown(split[at] ?? '') || t('_Nothing more in this section._')} />}
+                {isOpen && split.length > 1 && (
+                  <Box flexDirection="row" gap={1}>
+                    <Button key="page-prev" label={t('Previous')} onPress={act(P => P.state.blueprintPage.set(() => Math.max(0, at - 1)))} />
+                    <Text dimColor>{t('Part {0} of {1}', at + 1, split.length)}</Text>
+                    <Button key="page-next" label={t('Next')} onPress={act(P => P.state.blueprintPage.set(() => Math.min(split.length - 1, at + 1)))} />
+                  </Box>
+                )}
+              </Box>
+            )
+          })}
+        </Box>
+        {/* A terminal spells the whole address out, four lines of it; /kana link prints one when wanted. */}
+        {Svg ? <Link key="bp-chat-link" href={claudeChatLink(view.selection, `review the ${bp.title} Blueprint`)} label={t('Open in Claude chat')} /> : null}
       </Box>
-      {/* A terminal spells the whole address out, four lines of it; /kana link prints one when wanted. */}
-      {Svg ? <Link key="bp-chat-link" href={claudeChatLink(view.selection, `review the ${bp.title} Blueprint`)} label={t('Open in Claude chat')} /> : null}
-    </Box>
-  )
+    )
+    return body
+  }
+  const body = renderContent()
   return { top, body }
 }

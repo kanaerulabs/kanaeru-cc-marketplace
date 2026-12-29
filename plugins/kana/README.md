@@ -5,7 +5,7 @@ Open a Kana workspace beside your conversation in Claude Code. Follow a session,
 ## Get started
 
 1. Accept your Kana invitation and [sign in to Kana](https://app.kanaeru.ai/login). Finish onboarding with the account you plan to use in Claude Code.
-2. [Connect a machine](https://app.kanaeru.ai/machine-connect). Choose an existing machine with an available runtime or follow the instructions to connect your computer. Your Kana session runs on that machine.
+2. [Connect a machine](https://app.kanaeru.ai/machine-connect). For a managed account, read the cloud machine status and wake it if necessary. For a personal machine, follow the setup instructions for your computer. Your Kana session runs on that machine.
 3. In a terminal, install the plugin from the Kanaeru catalog.
 
 ```sh
@@ -14,12 +14,24 @@ claude plugin install kana@kanaeru-cc-marketplace
 ```
 
 4. Start a new interactive Claude Code session. In Orca, use a terminal tab. Run `/mcp`, select the Kanaeru connection and sign in through your browser. The plugin includes the public MCP URL, `https://api.kanaeru.ai/mcp/client`. Keep tokens out of chat.
-5. Run `/kana setup` to see the connected server and available machines. Open `/kana` and choose a workspace. Run `/kana new Reading Club` to start a workspace. Enter your first message. Choose a machine, runtime and model, then press **Create workspace and start Vision**.
+5. Run `/kana setup` to see the connected server and available machines. Open `/kana` and choose a workspace. Run `/kana new Reading Club` to start a workspace. Enter your Vision title and description. Kana uses the description to start the conversation. Use automatic selection or choose a machine, runtime and model. Press **Create workspace and start Vision**.
 6. Run `/kana Reading Club` with your workspace name. Select **Vision** to see Kana’s first question. Use the choices in the pane or type `@kana` followed by your message at the Claude Code prompt. The pane shows your message and Kana’s reply on the right.
 
 **Runtime** shows the available runtimes on the current machine for an active Vision session. Select one and send your next `@kana` message to switch. The new runtime uses its default model. **Cancel** clears a pending switch. Choose a different machine when starting a new workspace.
 
 Use a recent Claude Code version with mod support. Tested with Claude Code 2.1.358 on macOS. Fullscreen terminal layout docks the pane beside the chat. The main screen layout shows the pane inline. Close an Orca sidebar for more room.
+
+## Send a message
+
+In Claude Desktop, type directly in the **@kana** field in the pane. In a terminal, you can also run `/kana send Suggest a short name for our shelf`. Both send to the selected session without a Claude model turn.
+
+The main Claude prompt also accepts `@kana Suggest a short name for our shelf`. The mod stops that prompt from reaching Claude. Claude Desktop can show “Prompt blocked by a hook” even when Kana received it. Look for your message in the pane before retrying. The terminal clears a delivered message if you have not edited it.
+
+## Context sources
+
+Use **+ Sources** in a new Vision or **Sources** in an open session. Choose a connected service and item type. Search by name or enter an HTTPS URL. Review the source and its access mode. A snapshot is the default. Choose live updates only if you want Kana to record future changes from a supported source.
+
+**Add to Vision** includes the source when you create the workspace. **Attach to this session** adds it immediately to the selected session. Connect new services in Kana’s web settings. If a connection drops during attachment, open **Sources** before trying again.
 
 ## Terminal colors
 
@@ -45,6 +57,12 @@ The plugin uses Claude Code’s MCP connection for workspace access. If you use 
 Claude Code keeps the last workspace selection and recent chat excerpts locally. The pane polls the connected server for updates. Optional Japanese translation sends the text in the pane to Claude and uses your Claude allowance. Set **Pane language** to `ja` for Japanese or `en` for English. Review the original before confirming.
 
 Mockup Blueprints can run generated HTML in a sandboxed frame in a separate local Chromium profile. Large or unsupported mockups can fall back to an outline. Only open working screens from workspaces you trust. Only install trusted plugins.
+
+### What runs locally
+
+The mod registers the Kana command and handles messages that start with `@kana`. It sends the message and the selected workspace and session identifiers through Claude Code’s configured Kana MCP connection. It reads sessions, questions, reviews, and sources from that connection. Source searches send your query or URL to Kana. You choose when to start Vision, attach a source, answer a question or prepare a decision. The mod filters decision tools to keep those actions under your control. It reads the terminal draft after a successful send so it can clear the delivered message.
+
+For interactive mockups, the mod looks for a local Chromium browser. It writes HTML previews in the plugin data folder and starts a local browser process through `/bin/sh`. It uses the browser’s debugging pipe to show the preview and relay interactions. On macOS, `/usr/bin/open` opens an HTML preview. When the browser exits, `/bin/rm` removes its temporary profile. The included icon is a PNG embedded in the client. Use the web app for account setup, provider authorization and machine administration.
 
 ## Update or remove
 

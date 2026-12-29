@@ -5,6 +5,7 @@
 // the person ran.
 
 import type {
+  SourceItem, SourceMenu, SourceKind,
   KanaChoice, KanaComposer, KanaTarget,
   KanaBlueprint,
   KanaChat,
@@ -92,6 +93,7 @@ export type Port = {
     notice: Cell<string>
     busy: Cell<string>
     capability: Cell<string>
+    sources: Cell<SourceMenu | null>
     composer: Cell<KanaComposer | null>
     workspaceFilter: Cell<string>
     blueprintPage: Cell<number>
@@ -203,7 +205,123 @@ export async function serverName(P: Port): Promise<string> {
 export const draftId = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c =>
   (c === 'x' ? Math.floor(Math.random() * 16) : 8 + Math.floor(Math.random() * 4)).toString(16))
 
+type SessionRef = { conversationId: string; kanaSessionId: string }
+
+function sourceKinds(context: Json): SourceKind[] {
+  const sources = context.contextSources
+  if (!isRecord(sources)) return []
+  const choices: SourceKind[] = []
+  for (const account of list(sources.connectors)) {
+    if (!isRecord(account) || account.status !== 'connected' || !text(account.id)) continue
+    const provider = list(sources.providers).find(p => isRecord(p) && p.type === account.type)
+    if (!isRecord(provider)) continue
+    for (const type of list(provider.browseItemTypes).map(text).filter(Boolean)) {
+      choices.push({ connectorId: text(account.id), connectorType: text(account.type), itemType: type,
+        label: (text(account.name) || text(provider.displayName)) + ' · ' + type, live: list(provider.liveItemTypes).includes(type) })
+    }
+  }
+  for (const provider of list(sources.providers)) {
+    if (!isRecord(provider) || provider.authMode !== 'url-only') continue
+    for (const itemType of list(provider.browseItemTypes).map(text).filter(Boolean))
+      choices.push({ connectorType: text(provider.type), itemType, label: text(provider.displayName) + ' · URL', live: false })
+  }
+  return choices
+}
+
+export async function openSources(P: Port, session?: SessionRef): Promise<void> {
+  const draft = await P.state.composer.get()
+  if (!session && draft?.kind !== 'new') return
+  const id = draftId()
+  await P.state.notice.set(() => '')
+  await step(P, t('Reading sources'), async () => {
+    const context = await data(P, 'kanaeru_get_workspace_creation_context')
+    let existing: string[] = []
+    if (session) {
+      const held = await data(P, 'kanaeru_list_context_sources', { kanaSessionId: session.kanaSessionId })
+      if (held.kanaSessionId !== session.kanaSessionId || !(await isCurrent(P, session))) return
+      existing = list(held.sources).filter(isRecord).map(item => text(item.title) || text(item.url))
+    }
+    const form = await P.state.composer.get()
+    if (!session && (form?.kind !== 'new' || draft?.kind !== 'new' || form.id !== draft.id)) return
+    await P.state.sources.set(() => ({ id, session, draft: !session && form?.kind === 'new' ? form.id : undefined,
+      choices: sourceKinds(context), existing, items: [], query: '' }))
+  })
+}
+
+function sourceItem(kind: SourceKind, row: Json, mode: SourceItem['contextMode'] = 'snapshot'): SourceItem {
+  const url = text(row.url)
+  if (!/^https:\/\/[^/\s]+\//i.test(url)) throw new Error(t('Use an HTTPS source URL.'))
+  return { ...(kind.connectorId ? { connectorId: kind.connectorId } : {}), connectorType: kind.connectorType, itemType: kind.itemType, url,
+    ...(text(row.title) ? { title: text(row.title) } : {}),
+    ...(text(row.externalId) ? { externalId: text(row.externalId) } : {}),
+    ...(text(row.providerAccountId) ? { providerAccountId: text(row.providerAccountId) } : {}), contextMode: mode }
+}
+
+export async function browseSources(P: Port, menu: SourceMenu, selected: SourceKind, input: string, cursor?: string): Promise<void> {
+  const id = draftId()
+  const query = input.trim()
+  const next = await P.state.sources.set(old => old?.id === menu.id
+    ? { ...old, id, selected, query, candidate: undefined, items: [], cursor: undefined } : old)
+  if (next?.id !== id) return
+  await P.state.notice.set(() => '')
+  await step(P, t('Reading sources'), async () => {
+    if (/^https:\/\//i.test(query)) return validateSource(P, next, sourceItem(selected, { url: query }))
+    if (!selected.connectorId) {
+      if (query) throw new Error(t('Use an HTTPS source URL.'))
+      return
+    }
+    const result = await data(P, 'kanaeru_get_workspace_creation_context', {
+      connectorId: selected.connectorId, itemType: selected.itemType, ...(query ? { query } : {}), ...(cursor ? { cursor } : {}),
+    })
+    const page = isRecord(result.contextSources) ? result.contextSources.browse : null
+    if (!isRecord(page) || page.connectorId !== selected.connectorId || page.itemType !== selected.itemType)
+      throw new Error(t('Check the connection in Kana and try again.'))
+    const items = list(page.items).filter(isRecord).map(row => sourceItem(selected, row))
+    await P.state.sources.set(old => old?.id === id ? { ...old, items, cursor: text(page.nextCursor) } : old)
+  })
+}
+
+export async function validateSource(P: Port, menu: SourceMenu, source: SourceItem): Promise<void> {
+  const choice = menu.selected
+  if (!choice || (source.contextMode === 'live' && !choice.live)) return
+  await step(P, t('Checking access'), async () => {
+    const result = await data(P, 'kanaeru_get_workspace_creation_context', { source })
+    const item = isRecord(result.contextSources) ? result.contextSources.validatedSource : null
+    if (!isRecord(item) || item.connectorType !== choice.connectorType || item.connectorId !== choice.connectorId ||
+        item.itemType !== choice.itemType || item.contextMode !== source.contextMode)
+      throw new Error(t('Check the connection in Kana and try again.'))
+    const candidate = sourceItem(choice, item, source.contextMode)
+    await P.state.sources.set(old => old?.id === menu.id ? { ...old, id: draftId(), candidate } : old)
+  })
+}
+
+export async function addSource(P: Port, menu: SourceMenu): Promise<void> {
+  const { candidate, session } = menu
+  if (!candidate) return
+  await once(P, 'attach-source', async () => {
+    if ((await P.state.sources.get())?.id !== menu.id) return
+    if (session) {
+      if (!(await isCurrent(P, session))) return
+      await P.state.sources.set(() => null)
+      const result = await step(P, t('Attaching source'), () => data(P, 'kanaeru_attach_context_source', {
+        kanaSessionId: session.kanaSessionId, source: candidate,
+      }))
+      if (!await isCurrent(P, session)) return
+      await P.state.notice.set(() => result?.kind === 'session-context-source-attached' && result.kanaSessionId === session.kanaSessionId
+        ? t('Source attached.') : t('Check Sources before trying again.'))
+      return
+    }
+    await P.state.composer.set(old => {
+      if (old?.kind !== 'new' || old.id !== menu.draft || old.sources.length >= 30) return old
+      const sources = old.sources.filter(item => item.url !== candidate.url || item.connectorId !== candidate.connectorId)
+      return { ...old, id: draftId(), sources: [...sources, candidate] }
+    })
+    await P.state.sources.set(() => null)
+  })
+}
+
 export async function pickTarget(P: Port, title: string, session?: Scope & { kanaSessionId: string; current: KanaTarget }): Promise<void> {
+  await P.state.sources.set(() => null)
   await step(P, t('Reading machines'), async () => {
     const context = await data(P, 'kanaeru_get_workspace_creation_context')
     const choices: KanaChoice[] = []
@@ -211,21 +329,28 @@ export async function pickTarget(P: Port, title: string, session?: Scope & { kan
       for (const item of list(context.targets)) {
         if (!isRecord(item) || item.available !== true || !text(item.machineId) || !text(item.runtimeType)) continue
         if (session && item.machineId !== session.current.machineId) continue
+        const blocked = new Set(list(item.modelAvailability).filter(isRecord).filter(m => m.available === false).map(m => text(m.selector)))
         choices.push({ machineId: text(item.machineId), name: text(item.machineName) || t('Connected machine'),
-          runtimeType: text(item.runtimeType), models: list(item.models).map(text).filter(Boolean) })
+          runtimeType: text(item.runtimeType), models: list(item.models).map(text).filter(name => name && !blocked.has(name)) })
       }
     }
     if (session && !(await isCurrent(P, session))) return
     await P.state.notice.set(() => '')
     await P.state.composer.set(() => session
       ? { kind: 'switch', ...session, choices }
-      : { kind: 'new', id: draftId(), title, goal: '', choices })
+      : { kind: 'new', sources: [], id: draftId(), title, goal: '', choices })
   })
+}
+
+export function canCreate(draft: Extract<KanaComposer, { kind: 'new' }>): boolean {
+  const title = draft.title.trim()
+  const description = draft.goal.trim()
+  return !!title && title.length <= 500 && !!description && description.length <= 20000 && draft.choices.length > 0
 }
 
 export async function createWorkspace(P: Port, draft: Extract<KanaComposer, {kind: 'new'}>): Promise<void> {
   const target = draft.choice === undefined ? undefined : draft.choices[draft.choice]
-  if (!target || !draft.title.trim() || !draft.goal.trim() || (draft.model && !target.models.includes(draft.model))) return
+  if (!canCreate(draft) || (draft.choice !== undefined && !target) || (draft.model && !target?.models.includes(draft.model))) return
   await once(P, 'create-workspace', async () => {
     const held = await P.state.composer.get()
     if (held?.kind !== 'new' || held.id !== draft.id || held.title !== draft.title || held.goal !== draft.goal ||
@@ -233,8 +358,9 @@ export async function createWorkspace(P: Port, draft: Extract<KanaComposer, {kin
     const created = await step(P, t('Starting Vision'), async () => {
       const result = await data(P, 'kanaeru_create_workspace', {
         requestId: draft.id, visionTitle: draft.title.trim(), visionDescription: draft.goal.trim(),
-        initialMessage: draft.goal.trim(), locale: currentLanguage(), machineId: target.machineId,
-        runtime: target.runtimeType, ...(draft.model ? { model: draft.model } : {}),
+        initialMessage: draft.goal.trim(), locale: currentLanguage(),
+        ...(draft.sources.length ? { connectorItems: draft.sources } : {}),
+        ...(target ? { machineId: target.machineId, runtime: target.runtimeType } : {}), ...(draft.model ? { model: draft.model } : {}),
       })
       if (result.kind !== 'workspace-created' || !text(result.conversationId) || !text(result.initialKanaSessionId))
         throw new Error(t('Check your workspace list before trying again.'))
@@ -333,6 +459,7 @@ let lastAnswered = { messageId: '', count: 0 }
 
 /** Drops what belonged to the previous workspace or session. */
 async function forget(P: Port, workspace: boolean): Promise<void> {
+  await P.state.sources.set(() => null)
   await P.state.composer.set(() => null)
   if (workspace) {
     await P.state.sessions.set(() => null)
@@ -696,7 +823,7 @@ async function isReplyComing(P: Port): Promise<boolean> {
  * Sends the person's words to the selected Kana session. Only the person's
  * own Enter in the chat box calls this; the reply is followed like any turn.
  */
-export async function send(P: Port, message: string): Promise<SendResult> {
+export async function send(P: Port, message: string, origin?: 'prompt' | SessionRef): Promise<SendResult> {
   const refuse = async (text: string): Promise<SendResult> => {
     await P.state.notice.set(() => text)
     return { isSent: false, text }
@@ -704,14 +831,16 @@ export async function send(P: Port, message: string): Promise<SendResult> {
   const selection = await P.state.selection.get()
   const words = message.trim()
   if (!selection?.kanaSessionId) return refuse(t('Pick a workspace first: /kana <workspace name>.'))
+  if (origin && origin !== 'prompt' && !inScope(origin, selection)) return refuse(t('The destination changed. Refresh and select a runtime again.'))
   if (!words) return refuse(t('Nothing to send. Write your message after @kana.'))
   const composer = await P.state.composer.get()
   if (composer?.kind === 'new') return refuse(t('Finish or cancel the new workspace first.'))
   const listed = await P.state.sessions.get()
   const target = listed?.conversationId === selection.conversationId ? sendTarget(selection, listed.items) : undefined
   if (target && 'refused' in target) return refuse(target.refused)
+  if (origin && origin !== 'prompt' && target?.movedFrom) return refuse(t('This session ended. Choose an active session.'))
   let change: Json = {}
-  if (composer?.next) {
+  if (origin && composer?.next) {
     const current = target?.session.runtime
     if (!inScope(composer, selection) || !current || target?.movedFrom || target?.session.sessionType !== 'vision' ||
         current.machineId !== composer.current.machineId || current.runtimeType !== composer.current.runtimeType)
@@ -733,7 +862,7 @@ export async function send(P: Port, message: string): Promise<SendResult> {
     return refuse(t('{0} Your message may not have gone through: check the chat before sending it again.', why))
   }
   await keepTurn(P, base, sent)
-  if (composer?.next && await isCurrent(P, composer)) {
+  if (origin && composer?.next && await isCurrent(P, composer)) {
     await P.state.composer.set(() => null)
     await loadSessions(P)
   }

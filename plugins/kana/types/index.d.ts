@@ -46,8 +46,22 @@ export type KanaSessionSteps = { currentStepId?: string; steps: KanaStep[] }
 /** One lifecycle session of a Workspace (vision, planning, review, execution...). */
 export type KanaTarget = { machineId: string; runtimeType: string; model?: string }
 export type KanaChoice = KanaTarget & { name: string; models: string[] }
+export type SourceKind = { connectorId?: string; connectorType: string; itemType: string; label: string; live: boolean }
+export type SourceItem = { connectorId?: string; connectorType: string; itemType: string; url: string; title?: string; externalId?: string; providerAccountId?: string; contextMode: 'snapshot' | 'live' }
+export type SourceMenu = {
+  id: string
+  session?: { conversationId: string; kanaSessionId: string }
+  draft?: string
+  choices: SourceKind[]
+  existing: string[]
+  selected?: SourceKind
+  items: SourceItem[]
+  query: string
+  cursor?: string
+  candidate?: SourceItem
+}
 export type KanaComposer =
-  | { kind: 'new'; id: string; choices: KanaChoice[]; title: string; goal: string; choice?: number; model?: string }
+  | { kind: 'new'; sources: SourceItem[]; id: string; choices: KanaChoice[]; title: string; goal: string; choice?: number; model?: string }
   | { kind: 'switch'; conversationId: string; kanaSessionId: string; current: KanaTarget; choices: KanaChoice[]; next?: string }
 
 export type KanaSession = {
@@ -389,6 +403,7 @@ declare module 'claude-code' {
       busy: string
       /** What the connection says about app-only human decisions. */
       capability: string
+      sources: Shaped<SourceMenu | null>
       composer: Shaped<KanaComposer | null>
       workspaceFilter: string
       /** The page shown of the open Blueprint section's text. */
