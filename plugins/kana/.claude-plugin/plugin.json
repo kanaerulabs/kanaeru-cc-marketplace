@@ -5,7 +5,6 @@
   "author": {
     "name": "Kanaeru Labs"
   },
-  "types": "./types/index.d.ts",
   "userConfig": {
     "server": {
       "type": "string",

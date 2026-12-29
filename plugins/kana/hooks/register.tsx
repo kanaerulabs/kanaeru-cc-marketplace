@@ -55,7 +55,6 @@ import { drawingView } from './drawing'
 import { liveScreens } from './live'
 import { wordPicture } from './picture-words'
 import { BROWSERS, browserArgs, screenPage } from './screens'
-import { KANA_ICON_PNG } from './kana-icon'
 import { isTheme, palette, borderOnAnyGround, codeOnAnyGround, onAnyGround } from './ground'
 import { BACK_TO_JAPANESE, chosenLanguage, decisionTitle, setLanguage, t, tr } from './text'
 import { apart, hasWanted, inOneLanguage, isTranslated, sayHeading, restoreTranslations, say, sayMarkdown, showOriginal, textKey, translateWanted } from './translate'
@@ -156,6 +155,7 @@ let poll: { cancel: () => void } | undefined
  * `session.start` again and builds it anew.
  */
 let port: Port | undefined
+let icon: string | undefined
 /** Translates what the last drawing asked for; built beside `port`. */
 let translate: (() => void) | undefined
 /** The presses on their way, as the drawing under way read them. */
@@ -851,6 +851,8 @@ export const register: Register = (on, options) => {
       description: t('Open Kana: /kana [workspace] · /kana setup · /kana guide · /kana theme · /kana decide [n] · /kana refresh · /kana link'),
       argumentHint: t('[workspace] | setup | guide | theme [name] | decide [n] | refresh | link'),
     })
+    icon = await $.fs.read(`${$.plugin.root}/.claude-plugin/icon.png`, { as: 'bytes' })
+      .then(file => file.base64).catch(() => undefined)
     // This mod's own data folder: the pages and pictures of mockup screens.
     const screensFolder = async () => {
       const own = (await $.process.hookEnv()).CLAUDE_PLUGIN_DATA
@@ -867,7 +869,7 @@ export const register: Register = (on, options) => {
         const { token } = await $.process.open({ argv: browserArgs(browser, profile), env: { KANA_PROFILE: profile } })
         return {
           send: text => $.process.send({ token, text }),
-          read: async () => {
+          receive: async () => {
             const piece = await $.process.read({ token })
             return 'text' in piece ? piece.text : undefined
           },
@@ -1533,7 +1535,7 @@ function kanaLine(els: Els, key: string, text: string): unknown {
   const { Box, Image, Text } = els
   return (
     <Box key={key} flexDirection="row" gap={1} alignItems="center">
-      <Image source={{ png: KANA_ICON_PNG }} columns={2} rows={1} alt="Kana" />
+      {icon && <Image source={{ png: icon }} columns={2} rows={1} alt="Kana" />}
       <Text color="claude">{text}</Text>
     </Box>
   )

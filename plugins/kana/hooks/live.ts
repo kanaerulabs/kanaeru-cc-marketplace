@@ -20,7 +20,7 @@ import { isRecord } from './steps'
 export type Pipe = {
   send: (text: string) => Promise<unknown>
   /** What the browser wrote next; undefined once it has gone. */
-  read: () => Promise<string | undefined>
+  receive: () => Promise<string | undefined>
   close: () => Promise<unknown>
 }
 export type LiveEngine = {
@@ -123,7 +123,7 @@ function talk(pipe: Pipe, after: LiveEngine['after']) {
       for (;;) {
         const end = rest.indexOf('\0')
         if (end < 0) {
-          const more = await pipe.read()
+          const more = await pipe.receive()
           if (more === undefined) throw new Error('the browser closed')
           rest += more
           continue

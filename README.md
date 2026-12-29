@@ -27,11 +27,15 @@ Use a recent Claude Code version with mod support. Tested with Claude Code 2.1.3
 
 Run `/kana guide` at any time, even before sign-in. Each session has its own conversation. Choose the session in the pane before you send a message.
 
+![The session guide and the new workspace form in Claude Code](media/guide.png)
+
 - **Vision** starts with your description. Answer Kana’s questions and agree on a roadmap.
 - **Refinement** is optional. Return to it whenever priorities change. For example, ask Kana to move invitations ahead of search or split a large item into smaller Outcomes.
 - **Planning and Review** focus on one Outcome. Inspect the tasks, user journeys and Blueprints. Answer open questions before you approve execution.
 - **Execution** shows progress on the tasks. Kana may ask for a decision.
 - **Delivery and Retro** let you inspect the result, review what happened and choose what to improve next.
+
+If the connection drops during creation, choose **Retry the same request**. Kana reuses the original request ID. To start over, choose **Stop retrying and check workspaces** and look for the workspace first.
 
 ## Send a message
 
@@ -78,15 +82,15 @@ Run `/kana theme` to see your current palette. Changes apply to the Kana pane an
 
 ## Review a decision
 
-Open the session and review the question, task or Blueprint. Press its approval button to prepare the revision shown. Follow the private confirmation link in the pane. Sign in as the same person and confirm in your browser within ten minutes. Return to the pane and press **Refresh**. If the link expires, prepare a new one. Never share a confirmation link.
+Open the session and review the question, task or Blueprint. Press its approval button to prepare the revision shown. Follow the private confirmation link in the pane. Sign in as the same person and complete the approval in your browser within ten minutes. Return to the pane and press **Refresh**. If the link expires, prepare a new one. Never share a confirmation link.
 
 Use `/kana decide` to list pending decisions and `/kana refresh` to reload the current view. A surface without a pane cannot show the private link. Open the same review on your computer. Legacy servers that issue a private receipt can still record a decision directly on a press.
 
 ## Connections and privacy
 
-The plugin uses Claude Code’s MCP connection for workspace access. If you use a separate trusted Kana deployment, add its full client endpoint with `claude mcp add --scope user --transport http my-kana <client-endpoint>` and sign in with `/mcp`. Set **Kana MCP server** to the server name in the plugin options. Confirm the selected server with `/kana setup` before sending a message.
+The plugin uses Claude Code’s MCP connection for workspace access. If you use a separate trusted Kana deployment, add its full client endpoint with `claude mcp add --scope user --transport http my-kana <client-endpoint>` and sign in with `/mcp`. Set **Kana MCP server** to the server name in the plugin options. Check the selected server with `/kana setup` before sending a message.
 
-Claude Code keeps the last workspace selection and recent chat excerpts locally. The pane polls the connected server for updates. Optional Japanese translation sends the text in the pane to Claude and uses your Claude allowance. Set **Pane language** to `ja` for Japanese or `en` for English. Review the original before confirming.
+Claude Code keeps the last workspace selection and recent chat excerpts locally. The pane polls the connected server for updates. Optional Japanese translation sends the text in the pane to Claude and uses your Claude allowance. Set **Pane language** to `ja` for Japanese or `en` for English. Review the original before you approve a decision.
 
 Mockup Blueprints can run generated HTML in a sandboxed frame in a separate local Chromium profile. Large or unsupported mockups can fall back to an outline. Only open working screens from workspaces you trust. Only install trusted plugins.
 
@@ -94,7 +98,7 @@ Mockup Blueprints can run generated HTML in a sandboxed frame in a separate loca
 
 The mod registers the Kana command and handles messages that start with `@kana`. It sends the message and the selected workspace and session identifiers through Claude Code’s configured Kana MCP connection. It reads sessions, questions, reviews, and sources from that connection. Source searches send your query or URL to Kana. You choose when to start Vision, attach a source, answer a question or prepare a decision. The mod filters decision tools to keep those actions under your control. It reads the terminal draft after a successful send so it can clear the delivered message.
 
-For interactive mockups, the mod looks for a local Chromium browser. It writes HTML previews in the plugin data folder and starts a local browser process through `/bin/sh`. It uses the browser’s debugging pipe to show the preview and relay interactions. On macOS, `/usr/bin/open` opens an HTML preview. When the browser exits, `/bin/rm` removes its temporary profile. The included icon is a PNG embedded in the client. Use the web app for account setup, provider authorization and machine administration.
+For interactive mockups, the mod looks for a local Chromium browser. It writes HTML previews in the plugin data folder and starts a local browser process through `/bin/sh`. It uses the browser’s debugging pipe to show the preview and relay interactions. On macOS, `/usr/bin/open` opens an HTML preview. When the browser exits, `/bin/rm` removes its temporary profile. The pane reads its icon from the PNG included in the plugin. Use the web app for account setup, provider authorization and machine administration.
 
 ## Update or remove
 

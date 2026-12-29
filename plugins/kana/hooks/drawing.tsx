@@ -236,7 +236,7 @@ function sketchView(els: Els, live: KanaLive, width: number, onTry: View['onTry'
  */
 function shotView(els: Els, live: KanaLive, title: string, view: View): unknown {
   const { Box, Text } = els
-  const { Svg, Client } = els as ElementTable<'desktop'>
+  const { Svg } = els as ElementTable<'desktop'>
   const width = Math.round(Math.min(SCREEN.width, Math.max(240, view.columns * 8)) * view.zoom)
   const height = Math.round((width * live.height) / SCREEN.width)
   const controls = live.rows.flatMap(row => row.parts).filter(part => part.kind !== 'text' && !part.isOff)
@@ -247,7 +247,7 @@ function shotView(els: Els, live: KanaLive, title: string, view: View): unknown 
           <Svg width={width} height={height} alt={t('The {0} screen', say(title))}
             source={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SCREEN.width} ${live.height}" width="${width}" height="${height}"><image href="${live.shot}" width="${SCREEN.width}" height="${live.height}"/></svg>`} />
           <Box position="absolute" top={0} left={0} width="100%" height="100%">
-            <Client key="screen-touch" module="./touch.tsx" props={{}} width="100%" height="100%" />
+            {h("Client", { module: "./touch.tsx", key: "screen-touch", props: {}, width: "100%", height: "100%" })}
           </Box>
         </Box>
       </Box>
