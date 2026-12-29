@@ -2,26 +2,46 @@
 
 **Turn an idea into a plan without leaving Claude Code.** Open Kana in the side pane, answer questions about your Vision and follow each Outcome into planning.
 
-Choose where you work and where Kana runs independently. For example, open Claude Code in an Orca terminal and pick Antigravity on your connected machine. Send a message in the **@kana** field on the right. Antigravity runs the session and Kana’s reply appears beside your Claude conversation.
+**Seeing “Pick a workspace” for the first time?** Run `/kana setup` in the Claude Code prompt. Once a machine is ready, click **New workspace** or run `/kana new Pebble Timer`. The **Name** field searches existing workspaces.
 
-[Read the Kanaeru docs](https://docs.kanaeru.ai)
+## Watch the walkthroughs
 
-![An annotated @kana message, reply and Antigravity runtime in Claude Code inside Orca](media/orca-annotated.png)
+Choose **Phone** for a portrait close-up or **Wide** for the full window. The first four videos follow Pebble Timer from installation to the start of Planning.
+
+| Video | Phone | Wide |
+| --- | --- | --- |
+| Terminal | [▶ 1:37](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-terminal.mp4) | [▶ 1:25](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-terminal.mp4) |
+| Claude Desktop | [▶ 1:34](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-desktop.mp4) | [▶ 1:25](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-desktop.mp4) |
+| Orca | [▶ 1:28](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-orca.mp4) | [▶ 1:19](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-orca.mp4) |
+| Antigravity terminal | [▶ 1:28](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-antigravity.mp4) | [▶ 1:19](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-antigravity.mp4) |
+| Answer Kana & send | [▶ 0:22](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-fix.mp4) | [▶ 0:18](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-fix.mp4) |
+
+The videos use one staging workspace. They omit credentials and show the approvals we completed with the Kana CLI. The Antigravity video shows Claude Code in its terminal.
 
 ## Get started
 
-1. Accept your Kana invitation and [sign in to Kana](https://app.kanaeru.ai/login). Finish onboarding with the account you plan to use in Claude Code.
-2. [Connect a machine](https://app.kanaeru.ai/machine-connect). For a managed account, read the cloud machine status and wake it if necessary. For a personal machine, follow the setup instructions for your computer. Your Kana session runs on that machine.
-3. In a terminal, install the plugin from the Kanaeru catalog.
+1. [Sign in to Kana](https://app.kanaeru.ai/login) with your invited account and finish onboarding.
+2. In a terminal, run these commands.
 
 ```sh
 claude plugin marketplace add kanaerulabs/kanaeru-cc-marketplace
 claude plugin install kana@kanaeru-cc-marketplace
 ```
 
-4. Start a new interactive Claude Code session. In Orca, use a terminal tab. Run `/mcp`, select the Kanaeru connection and sign in through your browser. The plugin includes the public MCP URL, `https://api.kanaeru.ai/mcp/client`. Keep tokens out of chat.
-5. Run `/kana setup` to see the connected server and available machines. Open `/kana` and choose a workspace. Run `/kana new Reading Club` to start a workspace. Enter your Vision title and description. Kana uses the description to start the conversation. Use automatic selection or choose a machine, runtime and model. Press **Create workspace and start Vision**.
-6. Run `/kana Reading Club` with your workspace name. Select **Vision** to see Kana’s first question. Use the choices in the pane or type in the **@kana** field in the pane. The pane shows your message and Kana’s reply on the right.
+3. Start a new Claude Code session and run `/kana setup`. If prompted, run `/mcp`, choose **Kanaeru** and sign in with the same account. Run `/kana setup` again.
+4. If no runtime is ready, [connect a machine](https://app.kanaeru.ai/machine-connect) or wake your managed machine. Run `/kana setup` to check which runtimes are available.
+5. Run `/kana new Pebble Timer`. Enter a Vision description such as “A quiet 25-minute study timer that works offline. Plan it and stop before execution.” Choose a machine, runtime and model or use automatic selection. Press **Create workspace and start Vision**.
+6. Open **Vision** to see Kana’s first question. Choose an answer or type in the **@kana** field on the right. To return later, run `/kana Pebble Timer`.
+
+**Already have a workspace?** Run `/kana` and type part of its name into **Name**. Select the matching workspace and the session you want.
+
+The plugin includes `https://api.kanaeru.ai/mcp/client`. Sign in through your browser and keep tokens out of chat. [Read the Kanaeru docs](https://docs.kanaeru.ai).
+
+## Choose where Kana runs
+
+Open Claude Code in any supported terminal. For example, use an Orca terminal tab and select Antigravity on your connected machine. Send a message in the **@kana** field on the right. Antigravity runs the session and Kana’s reply appears beside your Claude conversation.
+
+![An annotated @kana message, reply and Antigravity runtime in Claude Code inside Orca](media/orca-annotated.png)
 
 **Runtime** shows the available runtimes on the current machine for an active Vision session. Select one and send your next `@kana` message to switch. The new runtime uses its default model. **Cancel** clears a pending switch. Choose a different machine when starting a new workspace.
 
