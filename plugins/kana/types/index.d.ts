@@ -201,6 +201,8 @@ export type KanaTurn = {
   text: string
   /** Set while the reply cannot be read; such a turn no longer holds the composer. */
   error?: string
+  /** Local preview until this session returns the sent message. */
+  outgoing?: { words: string; afterId?: string }
   /** Which send or answer made this turn, so only that call may clear it. */
   claim?: string
   /** When that call claimed the turn. */
@@ -232,6 +234,7 @@ export type KanaRound = {
  * index in the round).
  */
 export type KanaPicks = {
+  atHeader?: boolean
   binding: string
   picks: Record<string, string[]>
   notes: Record<string, string>

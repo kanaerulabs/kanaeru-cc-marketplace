@@ -61,6 +61,7 @@ import {
   findServer,
   TERMINAL,
   isInFlight,
+  SENDING_STALE_MS,
   isKanaWriting,
   needsFollow,
   togglePick,
@@ -928,10 +929,11 @@ export const sessionKey = (server: string, conversationId: string, sessionId: st
   JSON.stringify([configuredServer && configuredServer !== 'auto' ? configuredServer : server, conversationId, sessionId])
 
 export async function sendDraft(P: Port, session: SessionRef, key: string, value: string): Promise<void> {
+  const initial = (await P.state.drafts.get())[key]
   const sent = await send(P, value.replace(/^@kana\b[:,]?\s*/i, ''), session)
   await P.state.drafts.set(old => {
-    if (old[key] !== value) return old
-    if (!sent.isSent) return { ...old, ['retry-' + key]: '-' + draftId() }
+    if (old[key] !== value && (initial || old[key] !== initial)) return old
+    if (!sent.isSent) return { ...old, [key]: value, ['retry-' + key]: '-' + draftId() }
     return { ...old, [key]: '', ['retry-' + key]: '' }
   })
 }
@@ -963,7 +965,7 @@ export async function send(P: Port, message: string, origin?: 'prompt' | (Sessio
     change = { visionRuntime: composer.next, previousRuntime: current.runtimeType, expectedMachineId: current.machineId }
   }
   if (target?.movedFrom) await chooseSession(P, target.session.id)
-  const base = await claimTurn(P, selection.conversationId, target?.session.id ?? selection.kanaSessionId)
+  const base = await claimTurn(P, selection.conversationId, target?.session.id ?? selection.kanaSessionId, words)
   if (!base) return refuse(t('Kana is still replying. Wait for her reply before sending again.'))
   const sent = await step(P, t('Sending to Kana'), async () =>
     readDispatch(await data(P, 'kanaeru_send_message', { conversationId: base.conversationId, kanaSessionId: base.kanaSessionId, message: words, ...change }), base))
@@ -1002,12 +1004,21 @@ export async function loadRound(P: Port): Promise<void> {
  * Claims the turn for one call, in one compare-and-set: two presses answering
  * one round cannot both pass. Undefined while another turn holds it.
  */
-async function claimTurn(P: Port, conversationId: string, kanaSessionId: string): Promise<KanaTurn | undefined> {
+async function claimTurn(P: Port, conversationId: string, kanaSessionId: string, words?: string): Promise<KanaTurn | undefined> {
   const now = await P.now()
   claims += 1
   const base: KanaTurn = { conversationId, kanaSessionId, status: 'sending', text: '', claim: `turn-${now}-${claims}`, claimedAt: now }
+  if (words) base.outgoing = { words, afterId: (await selectedChat(P))?.messages.at(-1)?.id }
   const after = await P.state.turn.set(held => (isInFlight(held, now) ? held : base))
-  return after?.claim === base.claim ? base : undefined
+  if (after?.claim !== base.claim) return undefined
+  if (words) P.after(SENDING_STALE_MS, () => void expireSend(P, base))
+  return base
+}
+
+async function expireSend(P: Port, base: KanaTurn): Promise<void> {
+  const now = await P.now()
+  await P.state.turn.set(held =>
+    held && held.claim === base.claim && held.status === 'sending' && !isInFlight(held, now) ? null : held)
 }
 
 /** Clears the turn only if it is still the one this call claimed. */
@@ -1212,7 +1223,7 @@ export async function loadReview(P: Port, quiet = false): Promise<void> {
     if (read_.outcomeId && !selection.outcomeId)
       await P.state.selection.set(held => (held && inScope(source, held) ? { ...held, outcomeId: read_.outcomeId!, ...(read_.outcomeName ? { outcomeName: read_.outcomeName } : {}) } : held))
   })
-  if (!(await P.state.capability.get())) await loadCapability(P)
+  await loadCapability(P)
 }
 
 /**
@@ -1253,10 +1264,29 @@ export async function catchUp(P: Port): Promise<void> {
 export async function loadCapability(P: Port): Promise<void> {
   try {
     const answer = await data(P, 'kanaeru_read_app_capabilities', { hostServerTools: true })
-    await P.state.capability.set(() => String(answer.humanActionCapability ?? 'unknown'))
+    if (answer.humanActionCapability !== 'ready') {
+      await P.state.capability.set(() => 'web')
+      return
+    }
   } catch {
-    await P.state.capability.set(() => 'unknown')
+    // Some hosts hide app-only tools. Check each preparation on this connection.
   }
+  const server = await serverName(P)
+  const tools = await P.tools().catch(() => [])
+  const has = (tool: string) => tools.some(item => serverOfTool(item.name, tool) === server)
+  const action = has('kanaeru_prepare_human_action')
+  const blueprint = has('kanaeru_prepare_blueprint_approval')
+  await P.state.capability.set(() => action && blueprint ? 'ready' : action ? 'action' : blueprint ? 'blueprint' : 'web')
+}
+
+export function canPrepare(capability: string, kind: 'action' | 'blueprint'): boolean {
+  return capability === 'ready' || capability === kind
+}
+
+export function reviewUrl(web: string, source: { conversationId: string; kanaSessionId?: string } | null): string {
+  if (!web || !source) return ''
+  return web + '/chat/' + encodeURIComponent(source.conversationId) +
+    (source.kanaSessionId ? '?sessionId=' + encodeURIComponent(source.kanaSessionId) : '')
 }
 
 /** What a decision button showed when it was drawn: the press sends exactly this. */
@@ -1270,6 +1300,10 @@ export type DisplayedDecision = { source: { conversationId: string; kanaSessionI
  */
 export async function decide(P: Port, displayed: DisplayedDecision): Promise<void> {
   if (!canDecide(displayed.action)) return
+  if (!canPrepare(await P.state.capability.get(), 'action')) {
+    await P.state.notice.set(() => t('Open this workspace in Kana to review. Then run /kana refresh.'))
+    return
+  }
   if (!(await once(P, pressKey.decision(displayed.action), () => record(P, displayed))))
     // The card has no button then; a typed /kana decide still gets here.
     await P.state.notice.set(() => t('This decision is already being recorded.'))
@@ -1307,7 +1341,10 @@ async function record(P: Port, { source, action }: DisplayedDecision): Promise<v
 
 /** `of`: the Outcome the Blueprint belongs to, when it is not the one in view (the Outcome tree). */
 export async function openBlueprint(P: Port, artifactId: string, of?: string): Promise<void> {
-  await once(P, pressKey.open(artifactId), () => readAndShow(P, artifactId, of))
+  await once(P, pressKey.open(artifactId), async () => {
+    await loadCapability(P)
+    await readAndShow(P, artifactId, of)
+  })
 }
 
 async function readAndShow(P: Port, artifactId: string, of?: string): Promise<void> {
@@ -1453,7 +1490,7 @@ export async function loadPicture(P: Port): Promise<void> {
  * loaded a newer revision since refuses the press instead of approving it.
  */
 export async function approveBlueprint(P: Port, held: KanaBlueprint): Promise<void> {
-  if (!canApproveBlueprint(held)) return
+  if (!canApproveBlueprint(held) || !canPrepare(await P.state.capability.get(), 'blueprint')) return
   const current = await P.state.blueprint.get()
   if (!current || current.outcomeId !== held.outcomeId || current.artifactId !== held.artifactId || current.version !== held.version || current.digest !== held.digest) {
     await P.state.notice.set(() => t('The Blueprint changed since you pressed Approve v{0}. Review the revision shown now.', held.version))

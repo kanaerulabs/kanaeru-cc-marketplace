@@ -17,8 +17,10 @@ import type {
   KanaScreens,
   KanaSession,
   KanaStep,
+  KanaTurn,
   KanaTaskJourneys,
 } from '../types'
+import { isInFlight, pendingMessage } from './kana'
 import * as K from './client'
 import type { Port } from './client'
 import {
@@ -204,6 +206,10 @@ async function decisions(P: Port, arg: string, kind: string | undefined): Promis
   const held = review && selection && review.conversationId === selection.conversationId && review.kanaSessionId === selection.kanaSessionId ? review : null
   const open = (held?.actions ?? []).filter(canDecide)
   if (!held || open.length === 0) return t("{0}.\nNothing waits on you to decide right now.", statusLine(selection, held, await P.state.turn.get()))
+  if (!K.canPrepare(await P.state.capability.get(), 'action')) {
+    const link = K.reviewUrl(K.webOrigin(await K.serverName(P)), held)
+    return [open.map(action => decisionTitle(action.title, say)).join('\n'), t('Open this workspace in Kana to review. Then run /kana refresh.'), link].filter(Boolean).join('\n')
+  }
   if (!arg) {
     const list = open.map((action, index) => `${index + 1}. ${decisionTitle(action.title, say)} [${tr(action.buttonLabel)}]\n${sayMarkdown(action.review.slice(0, 4_000))}`).join('\n\n')
     return t("Waiting on you:\n\n{0}\n\nType {1} 1{2} to decide it.", list, command, open.length > 1 ? t(' (or another number)') : '')
@@ -324,7 +330,10 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       ? held
       : null
   const review = ofSelection(await read($, reviewAtom))
-  const turn = ofSelection(await read($, turnAtom))
+  const capability = await read($, capabilityAtom)
+  const reviewUrl = K.reviewUrl(web, selection)
+  const decisionLink = K.canPrepare(capability, 'action') ? undefined : reviewUrl
+  const turn = visibleTurn(ofSelection(await read($, turnAtom)), await $.clock.now())
   const chat = ofSelection(await read($, chatAtom))
   // Kana is working on a reply: a turn this pane started that has not
   // finished, or one of her messages still being written.
@@ -333,7 +342,9 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   // Only the session's newest, unanswered Kana reply has a live round.
   const reply = questionSource(chat)
   const heldRound = ofSelection(await read($, roundAtom))
-  const round = heldRound && reply && heldRound.messageId === reply.id ? heldRound : null
+  const picks = await read($, picksAtom)
+  const pendingRound = heldRound && reply && heldRound.messageId === reply.id ? heldRound : null
+  const { atHeader, round } = focusedQuestion(surface, screen, pendingRound, picks)
   const outcomeId = review?.outcomeId ?? selection?.outcomeId
   const heldDelivery = await read($, deliveryAtom)
   const delivery = heldDelivery && outcomeId && heldDelivery.outcomeId === outcomeId ? heldDelivery : null
@@ -363,7 +374,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   // rows are drawn, and the scroll is refused: ask again until they are there.
   // A reload mid-wait ends it: there is nothing left to scroll.
   const scrollTo = (to: { key: string } | 'end') =>
-    void reveal(
+    reveal(
       () => $.ui.scroll({ in: 'kana', to, ...(to === 'end' ? {} : { block: 'start' as const }) }),
       () => $.clock.sleep(SCROLL_RETRY_MS),
     ).catch(() => undefined)
@@ -399,7 +410,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         : [
           phase ? rail.label : '',
           // A Blueprint opened from the Outcome tree is in no session.
-          selection.kanaSessionId ? t('{0} session · {1}', tr(selection.sessionType ?? 'session'), say(selection.sessionTitle ?? '')) : tr('Blueprint'),
+          selection.kanaSessionId ? t('{0} session · {1}', tr(selection.sessionType ?? 'session'), say((selection.sessionTitle ?? '').replace(/\*\*([^*]+)\*\*/g, '$1'))) : tr('Blueprint'),
           // Her reply lands under its step when she finishes.
           turn?.messageId && !TERMINAL.has(turn.status) ? t('Kana is replying') : '',
         ].filter(Boolean).join('  ·  ')
@@ -439,7 +450,11 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         ? act(async P => {
           await K.show(P, hasSteps ? 'steps' : 'review')
           await openAsks(P)
-          scrollTo({ key: 'round' })
+          // Desktop can accept a scroll without moving the outer pane.
+          // Put the same controls where the person just clicked.
+          if (surface === 'desktop' && round)
+            await P.state.picks.set(held => held?.binding === round.binding ? { ...held, atHeader: true } : held)
+          await scrollTo({ key: 'round' })
         })
         : first.kind === 'blueprint'
           ? hasSteps
@@ -507,7 +522,8 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           </Box>
           {!isNarrow && actions}
         </Box>
-        {!atHome && first && lead && (
+        {atHeader && pendingRound ? roundView(els, pendingRound, picks) as never : null}
+        {!atHome && !atHeader && first && lead && (
           <Box key="waiting" flexDirection="column" borderStyle="round" borderColor="warning" paddingX={1}>
             <Text wrap="truncate-end">
               <Text bold color="warning">{allWaiting.length > 1 ? t('Waiting on you · {0}', allWaiting.length) : t('Waiting on you')}</Text>
@@ -685,11 +701,12 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
     } else if (screen === 'steps' && hasSteps) {
       body = sessionStepsView(els, {
         session: session!,
+        decisionLink,
         sessions: listed,
         chat,
         review,
         round,
-        picks: await read($, picksAtom),
+        picks,
         openSteps: await read($, openStepsAtom),
         showEarlier: await read($, showEarlierStepsAtom),
         expanded,
@@ -705,7 +722,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           zoom: await read($, zoomAtom),
           group: await read($, groupAtom),
           screens: await read($, screensAtom),
-          capability: await read($, capabilityAtom),
+          decisionLink: K.canPrepare(capability, 'blueprint') ? undefined : reviewUrl,
           selection,
           columns: width,
           isPhone,
@@ -721,13 +738,13 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       // The Overview; also where a screen this version no longer has lands.
       body = overviewView(els, {
         review,
-        round: round ? roundView(els, round, await read($, picksAtom)) : null,
+        round: round ? roundView(els, round, picks) : null,
         hasRound: Boolean(round),
         delivery,
         chat,
         rail,
         busy,
-        capability: await read($, capabilityAtom),
+        decisionLink,
         selection,
         expanded,
         olderShown,
@@ -835,6 +852,14 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
     const unread = newest && seen[thread] !== undefined && seen[thread] !== newest.id
     const jump = act(async P => {
       if (newest) await P.state.seen.set(old => ({ ...old, [thread]: newest.id }))
+      if (session && hasSteps) {
+        const step = newestWordsStep(stepsNow(session, chat, review, replying, listed), chat)
+        if (step) {
+          await P.state.openSteps.set(choices => chooseOpen(choices, step.id, true))
+          scrollTo({ key: 'step-' + step.id })
+          return
+        }
+      }
       scrollTo('end')
     })
     const picker = composer && selection && selection.conversationId === composer.conversationId && session?.id === composer.kanaSessionId ? composer : null
@@ -872,7 +897,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           {web && <Button key="files-toggle" label={t('Files')} onPress={toggleExpanded('files-' + thread)} />}
         </Box>
         {web && expanded.includes('files-' + thread) && <Link key="files" label={t('Attach files in Kana')} href={web + '/chat/' + encodeURIComponent(selection.conversationId) + '?sessionId=' + encodeURIComponent(session.id)} />}
-        {!isPhone && !replying && <els.Input key={'kana-message-' + session.id + (drafts['retry-' + thread] ?? '')} label="@kana" value={drafts[thread] ?? ''} placeholder={t('Message Kana directly')} submitLabel={t('send')}
+        {!isPhone && !replying && turn?.status !== 'sending' && <els.Input key={'kana-message-' + session.id + (drafts['retry-' + thread] ?? '')} label="@kana" value={drafts[thread] ?? ''} placeholder={t('Message Kana directly')} submitLabel={t('send')}
           onInput={value => void act(P => P.state.drafts.set(old => ({ ...old, [thread]: value })))()}
           onSubmit={message => void act(P => K.sendDraft(P, {
             conversationId: selection.conversationId, kanaSessionId: session.id,
@@ -894,6 +919,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       <Box key="body" overflowY="scroll" flexDirection="column" gap={1}>
         {body as never}
       </Box>
+      {outgoingView(els, turn, chat) as never}
       {targetBar}
     </Box>
   )
@@ -1278,13 +1304,36 @@ function sendingLine(els: Els, key: string, label: string): unknown {
   return <Text key={key} dimColor>{label}…</Text>
 }
 
-function capabilityNote(capability: string): string | undefined {
-  if (capability === 'requires-mcp-apps-host')
-    return t('Kana takes decisions from this pane only over a Kana server added to Claude Code itself (see the README), not this connection, so pressing here will be refused. Finish them in Claude chat with the link below.')
-  if (capability === 'requires-claude-code-mod') return t("Kana did not see this pane's own call, so it will refuse decisions from here.")
-  if (capability === 'requires-human-oauth') return t('This connection is not signed in as a person, so Kana will refuse decisions from it.')
-  if (capability === 'unavailable-server') return t('This Kana server does not take decisions from apps.')
-  return undefined
+function focusedQuestion(surface: string, screen: KanaScreen, round: KanaRound | null, picks: KanaPicks | null) {
+  const atHeader = surface === 'desktop' && (screen === 'steps' || screen === 'review') &&
+    Boolean(round && picks?.binding === round.binding && picks.atHeader)
+  return { atHeader, round: atHeader ? null : round }
+}
+
+function visibleTurn(turn: KanaTurn | null, now: number) {
+  return turn?.status === 'sending' && !isInFlight(turn, now) ? null : turn
+}
+
+function outgoingView(els: Els, turn: KanaTurn | null, chat: KanaChat | null) {
+  const { Box, Text } = els
+  const outgoing = pendingMessage(turn, chat)
+  if (!outgoing) return null
+  return (
+    <Box key="outgoing" flexDirection="column" borderStyle="round" paddingX={1}>
+      <Text bold>{t('You')} · {turn?.status === 'sending' ? t('Sending to Kana') : t('Sent to Kana.')}</Text>
+      <Text>{outgoing.length > 220 ? outgoing.slice(0, 219) + '…' : outgoing}</Text>
+    </Box>
+  )
+}
+
+function browserReview(els: Els, url: string, key: string) {
+  const { Link, Text, Box } = els
+  return (
+    <Box key={'web-' + key} flexDirection="column">
+      {url ? <Link key={'review-' + key} label={t('Review in Kana')} href={url} /> : null}
+      <Text dimColor>{t('Review this in Kana with the same account. Then refresh this pane.')}</Text>
+    </Box>
+  )
 }
 
 /** A status as a short coloured pill. */
@@ -1381,7 +1430,7 @@ function translatedNote(els: Els, key: string, original: string): unknown {
 }
 
 /** One decision on its own card: the press sits by its title, what it approves under it. */
-function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, index: number): unknown {
+function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, index: number, decisionLink?: string): unknown {
   const { Box, Text, Button, Markdown, Link } = els
   if (!canDecide(action)) {
     return (
@@ -1400,13 +1449,13 @@ function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, ind
         <Text bold>{decisionTitle(action.title, say)}</Text>
         {/* Bound to the decision as drawn: its key names it and its digest,
             and the press sends exactly what this card shows. */}
-        {inFlight.includes(key)
+        {decisionLink !== undefined ? browserReview(els, decisionLink, key) : inFlight.includes(key)
           ? (sendingLine(els, `${key}-sending`, t('Preparing: {0}', tr(action.buttonLabel))) as never)
           : <Button key={key} label={tr(action.buttonLabel)} variant="primary"
               onPress={act(P => K.decide(P, { source: { conversationId: review.conversationId, kanaSessionId: review.kanaSessionId, messageId: review.messageId }, action }))} />}
       </Box>
       {action.confirmUrl && <Link key={'confirm-' + key} href={action.confirmUrl} label={t('Review and confirm in your browser')} />}
-      <Text dimColor>{action.confirmUrl ? t('Nothing recorded yet. Refresh after confirming.') : t('Review the details before approving.')}</Text>
+      {decisionLink === undefined && <Text dimColor>{action.confirmUrl ? t('Nothing recorded yet. Refresh after confirming.') : t('Review the details before approving.')}</Text>}
       {translatedNote(els, 'decision-translated', action.review) as never}
       <Markdown key={`ar-${index}`} text={sayMarkdown(action.review.slice(0, 30_000))} />
     </Box>
@@ -1671,7 +1720,16 @@ const asksStep = (steps: ReturnType<typeof stepsNow>, chat: KanaChat | null, rou
   stepOfMessage(steps, chat, round?.messageId ?? (review?.actions.some(canDecide) ? review.messageId : undefined))
   ?? (looseWords(chat).length ? looseStep(steps, chat) : currentStep(steps))
 
+// A pending Kana reply can have no words yet. Keep the last visible message
+// open even when it belongs to a completed step and the next step is idle.
+function newestWordsStep(steps: ReturnType<typeof stepsNow>, chat: KanaChat | null) {
+  const newest = [...(chat?.messages ?? [])].reverse().find(message => message.text.trim())
+  if (!newest) return undefined
+  return stepOfMessage(steps, chat, newest.id) ?? looseStep(steps, chat)
+}
+
 function sessionStepsView(els: Els, view: {
+  decisionLink?: string
   session: KanaSession
   /** The workspace's sessions, which show whether a Task planning started its task. */
   sessions: readonly KanaSession[]
@@ -1740,13 +1798,8 @@ function sessionStepsView(els: Els, view: {
 
   const olderOf = (thread: string) => view.olderShown[thread] ?? 0
   const thread = (key: string, parts: StepWords[]) => [olderButton(els, key, parts.length, olderOf(key)), ...saidView(els, key, parts, olderOf(key), view.expanded)]
-  const newestMessage = [...(view.chat?.messages ?? [])].sort((x, y) => x.createdAt.localeCompare(y.createdAt)).at(-1)?.id
-  // The working line sits under the step that holds the newest message, or the step Kana is on.
-  // A reply can run on through several steps: its newest words are in the last one.
-  const wordsHome = view.replying
-    ? (steps.steps.slice().reverse().find(step => (words.get(step.id) ?? []).some(part => part.messageId === newestMessage)) ??
-      (loose.some(part => part.messageId === newestMessage) ? looseHome : undefined))
-    : undefined
+  const newestHome = newestWordsStep(steps, view.chat)
+  const wordsHome = view.replying || !current || newestHome?.status === 'done' ? newestHome : undefined
   // Once that step is finished and another runs, Kana is at work there, with nothing said yet.
   const hasMovedOn = current?.status === 'active' && (wordsHome?.status === 'done' || wordsHome?.status === 'skipped')
   const workingHome = view.replying ? ((hasMovedOn ? undefined : wordsHome) ?? current ?? looseHome) : undefined
@@ -1796,7 +1849,7 @@ function sessionStepsView(els: Els, view: {
           ) : null}
           {!count && !isNow && !holdsBlueprints ? <Text dimColor>{isQuiet ? t('Not started yet.') : t('Kana kept no message for this step.')}</Text> : null}
           {holdsAsks && asks.round ? (roundView(els, asks.round, view.picks) as never) : null}
-          {holdsAsks && view.review ? (asks.decisions.map((action, index) => decisionCard(els, view.review!, action, index)) as never) : null}
+          {holdsAsks && view.review ? (asks.decisions.map((action, index) => decisionCard(els, view.review!, action, index, view.decisionLink)) as never) : null}
         </Box>
       </Box>
     )
@@ -1862,7 +1915,7 @@ function overviewView(els: Els, view: {
   chat: KanaChat | null
   rail: ReturnType<typeof phaseRail>
   busy: string
-  capability: string
+  decisionLink?: string
   selection: Selection
   expanded: string[]
   olderShown: Record<string, number>
@@ -1879,7 +1932,6 @@ function overviewView(els: Els, view: {
   const rows = waiting.filter(item => item.kind === 'blueprint')
   const decidable = (review?.actions ?? []).filter(canDecide)
   const others = (review?.actions ?? []).filter(action => !canDecide(action))
-  const note = decidable.length ? capabilityNote(view.capability) : undefined
   return (
     <Box flexDirection="column" gap={1}>
       <Box key="standing" flexDirection="column">
@@ -1905,14 +1957,13 @@ function overviewView(els: Els, view: {
           <Text bold>{t('Waiting on you')}{count ? ` (${count})` : ''}</Text>
           {count === 0 && <Text dimColor>{t('Nothing waits on you right now.')}</Text>}
           {view.round as never}
-          {note ? <Text color="warning">{note}</Text> : null}
           {rows.map(item => (
             <Box key={`wait-${item.key}`} flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
               <Text wrap="truncate-end"><Text color="warning">◉ </Text>{item.title}<Text dimColor> · {item.detail}</Text></Text>
               <Button key={`go-${item.key}`} label={inFlight.includes(K.pressKey.open(item.artifactId!)) ? `${t('Opening the Blueprint')}…` : t('Review')} onPress={view.openBlueprint(item.artifactId!)} />
             </Box>
           ))}
-          {review && decidable.map((action, index) => decisionCard(els, review, action, index) as never)}
+          {review && decidable.map((action, index) => decisionCard(els, review, action, index, view.decisionLink) as never)}
           {review && others.map((action, index) => decisionCard(els, review, action, decidable.length + index) as never)}
         </Box>
       )}
@@ -1954,7 +2005,7 @@ function blueprintView(
     /** Which part of the drawing is shown. */
     group: number
     screens: KanaScreens | null
-    capability: string
+    decisionLink?: string
     selection: Selection
     columns: number
     isPhone: boolean
@@ -1966,7 +2017,6 @@ function blueprintView(
   },
 ): { top: unknown; body: unknown } {
   const { Box, Text, Button, Markdown, Link, Input } = els
-  const note = capabilityNote(view.capability)
   const zoomTo = (index: number) => act(P => P.state.zoom.set(() => ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, index))]!))
   const zoomAt = Math.max(0, ZOOMS.indexOf(view.zoom))
   // Fit is the pane's width in pixels, roughly eight to a cell.
@@ -2005,12 +2055,11 @@ function blueprintView(
       </Box>
       <Text dimColor>{blueprintSummary(bp)}</Text>
       {canApproveBlueprint(bp) ? (translatedNote(els, 'bp-translated', bp.markdown) as never) : null}
-      {note && canApproveBlueprint(bp) ? <Text color="warning">{note}</Text> : null}
       <Box flexDirection="row" flexWrap="wrap" gap={1}>
         {view.from === 'steps' || view.from === 'review'
           ? <Button key="back" label={t('‹ Back to the session')} dimColor onPress={go(view.from, view.from === 'steps' ? K.loadChat : K.loadOverview)} />
           : <Button key="back" label={t('‹ Outcomes')} dimColor onPress={go('sessions', K.loadSessions)} />}
-        {canApproveBlueprint(bp) && inFlight.includes(K.pressKey.approval(bp)) ? (
+        {canApproveBlueprint(bp) && view.decisionLink !== undefined ? browserReview(els, view.decisionLink, 'blueprint') : canApproveBlueprint(bp) && inFlight.includes(K.pressKey.approval(bp)) ? (
           sendingLine(els, 'approve-bp-sending', t('Preparing {0} v{1}', say(bp.title), bp.version)) as never
         ) : canApproveBlueprint(bp) ? (
           <Button key={`approve-bp-v${bp.version}-${(bp.digest ?? '').slice(0, 12)}`} label={t('Approve v{0}', bp.version)} variant="primary" onPress={act(P => K.approveBlueprint(P, bp))} />

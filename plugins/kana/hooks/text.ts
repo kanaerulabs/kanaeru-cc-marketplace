@@ -7,6 +7,9 @@
 // has it and leaves the rest as sent. Text a model reads stays English.
 
 const JA = {
+  'Review in Kana': 'Kana で確認',
+  'Review this in Kana with the same account. Then refresh this pane.': '同じアカウントで Kana を開いて確認し、このペインを更新してください。',
+  'Open this workspace in Kana to review. Then run /kana refresh.': 'Kana でこのワークスペースを開いて確認し、/kana refresh を実行してください。',
   'Outcome round {0}': 'Outcome ラウンド {0}',
   'Files': 'ファイル',
   'Inbox': '受信トレイ',

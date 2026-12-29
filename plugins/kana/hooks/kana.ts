@@ -654,6 +654,16 @@ export function isInFlight(turn: KanaTurn | null, now: number): boolean {
   return needsFollow(turn) && !turn.error
 }
 
+export function pendingMessage(turn: KanaTurn | null, chat: KanaChat | null): string | undefined {
+  if (!turn?.outgoing) return
+  const { words, afterId } = turn.outgoing
+  const messages = chat?.messages ?? []
+  const start = messages.findIndex(message => message.id === afterId) + 1
+  if (messages.slice(start).some(message => message.id === turn.messageId ||
+    (message.sender === 'person' && message.text.trim() === words))) return
+  return words
+}
+
 /** What `kanaeru_send_message` answered, as the turn the pane follows. */
 export function readDispatch(data: Json, turn: KanaTurn): KanaTurn {
   // The server sends nothing while the machine starts: the words are the person's to send again.
@@ -921,6 +931,8 @@ export function explainFailure(message: string): string {
   const missing = NOT_CONNECTED.exec(message)
   if (!missing) return message
   const [, tool, server] = missing
+  if (tool === 'kanaeru_prepare_human_action' || tool === 'kanaeru_prepare_blueprint_approval')
+    return t('Open this workspace in Kana to review. Then run /kana refresh.')
   return t('{0} does not give this session {1}. Update that Kana server, then choose it in /mcp and press Re-authenticate (or start a new session).', server, tool)
 }
 

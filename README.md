@@ -50,7 +50,7 @@ The main Claude prompt also accepts `@kana Suggest a short name for our shelf`. 
 ## Pick up where you left off
 
 - Run `/kana inbox` to see open questions and understanding gaps across the loaded workspaces. Open a card to read its session. Use **Read more** and **Inbox** to check more workspaces. Review decisions in their own session.
-- The pane keeps unsent text separately for each session while Claude Code stays open. **New reply** takes you to the latest messages.
+- Press **Answer Kana** in Desktop to bring the choices to the top of the pane. Your direct message appears as soon as you send it. The pane keeps unsent text separately for each session while Claude Code stays open. **New reply** takes you to the latest messages.
 - If a machine is missing, select **Wake or connect**. Return and press **Recheck machines**. This keeps your Vision text and sources. If your choice becomes unavailable, select an agent again.
 - In **Sources**, use **Manage connections** for authentication. Then select **Check sources**. **Retry search** repeats the last search. Source status and sync times appear when available.
 - **Attach files in Kana** opens the selected session in the web app. Add files there. The pane does not read files from your computer for a message.
@@ -94,7 +94,9 @@ Run `/kana theme` to see your current palette. Changes apply to the Kana pane an
 
 ## Review a decision
 
-Open the session and review the question, task or Blueprint. Press its approval button to prepare the revision shown. Follow the private confirmation link in the pane. Sign in as the same person and complete the approval in your browser within ten minutes. Return to the pane and press **Refresh**. If the link expires, prepare a new one. Never share a confirmation link.
+Open the session and review the question, task or Blueprint. If the card shows **Review in Kana**, open the session with the same account, review the current details there and refresh the pane. For a custom server, open the workspace in your own Kana deployment. A link alone never records an approval.
+
+If the card has an approval button, press it to prepare the revision shown. Follow the private confirmation link in the pane. Sign in as the same person and complete the approval in your browser within ten minutes. Return to the pane and press **Refresh**. If the link expires, prepare a new one. Never share a confirmation link.
 
 Use `/kana decide` to list pending decisions and `/kana refresh` to reload the current view. A surface without a pane cannot show the private link. Open the same review on your computer. Legacy servers that issue a private receipt can still record a decision directly on a press.
 
