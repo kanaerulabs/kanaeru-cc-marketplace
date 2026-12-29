@@ -2,6 +2,32 @@
 
 **Turn an idea into a plan without leaving Claude Code.** Open Kana in the side pane, answer questions about your Vision and follow each Outcome into planning.
 
+[Get started](#get-started) · [Videos](#watch-the-walkthroughs) · [Troubleshooting](#troubleshooting)
+
+<details>
+<summary>All sections</summary>
+
+- [Watch the walkthroughs](#watch-the-walkthroughs)
+- [Get started](#get-started)
+- [Choose where Kana runs](#choose-where-kana-runs)
+- [What happens after you start](#what-happens-after-you-start)
+- [Send a message](#send-a-message)
+- [Pick up where you left off](#pick-up-where-you-left-off)
+- [Context sources](#context-sources)
+- [See the same session in three places](#see-the-same-session-in-three-places)
+  - [Terminal](#claude-code-in-a-terminal)
+  - [Claude Desktop](#claude-desktop)
+  - [Orca](#claude-code-in-orca)
+- [Terminal colors](#terminal-colors)
+- [Review a decision](#review-a-decision)
+- [Troubleshooting](#troubleshooting)
+- [Connections and privacy](#connections-and-privacy)
+  - [What runs locally](#what-runs-locally)
+  - [When the pane calls tools](#when-the-pane-calls-tools)
+- [Update or remove](#update-or-remove)
+
+</details>
+
 **Seeing “Pick a workspace” for the first time?** Run `/kana setup` in the Claude Code prompt. Once a machine is ready, click **New workspace** or run `/kana new Pebble Timer`. The **Name** field searches existing workspaces.
 
 ## Watch the walkthroughs
@@ -120,6 +146,13 @@ If the card has an approval button, press it to prepare the revision shown. Foll
 
 Use `/kana decide` to list pending decisions and `/kana refresh` to reload the current view. A surface without a pane cannot show the private link. Open the same review on your computer. Legacy servers that issue a private receipt can still record a decision directly on a press.
 
+## Troubleshooting
+
+- **The workspace list is empty.** Run `/kana setup`. If it lists an available machine and runtime, select **New workspace**. If you expected to see an existing workspace, check the server and account in `/mcp`.
+- **No machine is ready.** [Connect or wake a machine](https://app.kanaeru.ai/machine-connect), then select **Recheck machines** in the new workspace form.
+- **Claude Desktop says a hook blocked your prompt.** Check the Kana pane before sending again. For future messages, use the [@kana field](#send-a-message) in the pane.
+- **The pane asks you to review in Kana.** [Open the decision](#review-a-decision) with the same account, then refresh the pane.
+
 ## Connections and privacy
 
 The plugin uses Claude Code’s MCP connection for workspace access. If you use a separate trusted Kana deployment, add its full client endpoint with `claude mcp add --scope user --transport http my-kana <client-endpoint>` and sign in with `/mcp`. Set **Kana MCP server** to the server name in the plugin options. Check the selected server with `/kana setup` before sending a message.
@@ -154,4 +187,4 @@ The `tool.offer` and `tool.call` hooks hide and deny human decision tools for th
 
 Run `claude plugin marketplace update kanaeru-cc-marketplace` and `claude plugin update kana@kanaeru-cc-marketplace`. Restart Claude Code. To remove the plugin, run `claude plugin uninstall kana@kanaeru-cc-marketplace`.
 
-[Support](https://www.kanaeru.ai/contact) · [Privacy](https://app.kanaeru.ai/privacy) · [Terms](https://app.kanaeru.ai/legal/terms) · [License](LICENSE)
+[Back to top](#kana-for-claude-code) · [Support](https://www.kanaeru.ai/contact) · [Privacy](https://app.kanaeru.ai/privacy) · [Terms](https://app.kanaeru.ai/legal/terms) · [License](LICENSE)
