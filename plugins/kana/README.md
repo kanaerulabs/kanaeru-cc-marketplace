@@ -20,8 +20,8 @@ claude plugin install kana@kanaeru-cc-marketplace
 ```
 
 4. Start a new interactive Claude Code session. In Orca, use a terminal tab. Run `/mcp`, select the Kanaeru connection and sign in through your browser. The plugin includes the public MCP URL, `https://api.kanaeru.ai/mcp/client`. Keep tokens out of chat.
-5. Run `/kana setup` to see the connected server and available machines. Open `/kana` and choose a workspace. Run `/kana new Reading Club` to start a workspace. Enter your Vision title and description. Kana uses the description to start the conversation. Use automatic selection or choose a machine, runtime and model. Press **Create workspace and start Vision**.
-6. Run `/kana Reading Club` with your workspace name. Select **Vision** to see Kana’s first question. Use the choices in the pane or type in the **@kana** field in the pane. The pane shows your message and Kana’s reply on the right.
+5. Run `/kana setup` to check your connection and available machines. Then run `/kana new` or click **New workspace**. Enter your workspace name in **Vision title** and what you want to achieve in **Vision description**. Choose a machine, runtime and model or use automatic selection. Press **Create workspace and start Vision**.
+6. Open **Vision** to see Kana’s first question. Choose an answer or type in the **@kana** field on the right. To return later, run `/kana` and select your workspace.
 
 **Runtime** shows the available runtimes on the current machine for an active Vision session. Select one and send your next `@kana` message to switch. The new runtime uses its default model. **Cancel** clears a pending switch. Choose a different machine when starting a new workspace.
 
@@ -41,9 +41,9 @@ If the connection drops during creation, choose **Retry the same request**. Kana
 
 ## Send a message
 
-In Claude Desktop, type directly in the **@kana** field in the pane. In a terminal, you can also run `/kana send Suggest a short name for our shelf`. Both send to the selected session without a Claude model turn.
+In Claude Desktop, type directly in the **@kana** field in the pane. In a terminal, you can also run `/kana send <your message>`. Both send to the selected session without a Claude model turn.
 
-The main Claude prompt also accepts `@kana Suggest a short name for our shelf`. The mod stops that prompt from reaching Claude. Claude Desktop can show “Prompt blocked by a hook” even when Kana received it. Look for your message in the pane before retrying. The terminal clears a delivered message if you have not edited it.
+The main Claude prompt also accepts `@kana <your message>`. The mod stops that prompt from reaching Claude. Claude Desktop can show “Prompt blocked by a hook” even when Kana received it. Look for your message in the pane before retrying. The terminal clears a delivered message if you have not edited it.
 
 ## Pick up where you left off
 

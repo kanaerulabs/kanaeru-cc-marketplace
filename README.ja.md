@@ -6,7 +6,7 @@
 
 [はじめに](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#はじめに) · [動画](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#動画) · [ヘルプ](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#困ったとき)
 
-**「Pick a workspace」で迷ったら**、まず Claude Code の入力欄で `/kana setup` を実行してください。マシンが使える状態になったら、**New workspace** を押すか、`/kana new Pebble Timer` を実行します。**Name** は既存のワークスペースを検索する欄です。
+**「Pick a workspace」で迷ったら**、まず Claude Code の入力欄で `/kana setup` を実行してください。マシンが使える状態になったら、**New workspace** を押すか、`/kana new` を実行します。**Name** は既存のワークスペースを検索する欄です。
 
 ## [はじめに](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#はじめに)
 
@@ -22,8 +22,8 @@ claude plugin install kana@kanaeru-cc-marketplace
 
 3. Claude Code の新しいセッションで `/kana setup` を実行します。サインインを求められたら `/mcp` で **Kanaeru** を選び、同じアカウントでサインインします。もう一度 `/kana setup` を実行します。
 4. 使用できるランタイムがない場合は、[マシンを接続](https://app.kanaeru.ai/machine-connect)するか、管理対象のマシンを起動します。`/kana setup` で確認できます。
-5. `/kana new Pebble Timer` を実行します。Vision の説明に「オフラインで使える、静かな25分の学習タイマー。今回は計画までで、実装は始めないでください」と入力します。マシン、ランタイム、モデルを選ぶか、自動選択のまま **Create workspace and start Vision** を押します。
-6. **Vision** を開き、Kana の最初の質問に答えます。選択肢を押すか、右側の **@kana** 欄に入力します。後で再開するには `/kana Pebble Timer` を実行します。
+5. `/kana new` を実行するか、**New workspace** を押します。**Vision title** にワークスペース名を、**Vision description** に実現したいことを入力します。マシン、ランタイム、モデルを選ぶか、自動選択のまま **Create workspace and start Vision** を押します。
+6. **Vision** を開き、Kana の最初の質問に答えます。選択肢を押すか、右側の **@kana** 欄に入力します。
 
 すでにワークスペースがある場合は、`/kana` を実行して **Name** に名前の一部を入力し、ワークスペースとセッションを選びます。
 
@@ -31,7 +31,7 @@ claude plugin install kana@kanaeru-cc-marketplace
 
 ## [動画](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#動画)
 
-インストールから Pebble Timer の Planning 開始までを、4つの環境で紹介します。ページ内で縦長の動画を再生できます。画面全体を見るには「横長版」を選んでください。動画は英語です。同じステージング環境を使い、認証情報は省いています。承認には Kana CLI を使いました。Antigravity の動画は内蔵ターミナルで Claude Code を使う例です。
+サンプルのワークスペース「Pebble Timer」を使い、インストールから Planning 開始までを4つの環境で紹介します。ページ内で縦長の動画を再生できます。画面全体を見るには「横長版」を選んでください。動画は英語です。同じステージング環境を使い、認証情報は省いています。承認には Kana CLI を使いました。Antigravity の動画は内蔵ターミナルで Claude Code を使う例です。
 
 ### [ターミナル](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#ターミナル)
 
@@ -89,9 +89,9 @@ Mod 対応の新しい Claude Code をお使いください。macOS 版 2.1.358 
 
 ## [メッセージの送信](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#メッセージの送信)
 
-Claude Desktop ではペインの **@kana** 欄を使います。ターミナルでは `/kana send 本棚の短い名前を考えて` でも送れます。どちらも Claude に推論を依頼せず、選択した Kana セッションに直接送ります。
+Claude Desktop ではペインの **@kana** 欄を使います。ターミナルでは `/kana send <メッセージ>` でも送れます。どちらも Claude に推論を依頼せず、選択した Kana セッションに直接送ります。
 
-Claude の入力欄で `@kana 本棚の短い名前を考えて` と入力する方法もあります。この場合、フックが Claude への送信を止めるため、届いていても Desktop に「Prompt blocked by a hook」と表示されることがあります。再送する前にペインを確認してください。ターミナルでは、送信後に文面を編集していなければ入力欄が空になります。
+Claude の入力欄で `@kana <メッセージ>` と入力する方法もあります。この場合、フックが Claude への送信を止めるため、届いていても Desktop に「Prompt blocked by a hook」と表示されることがあります。再送する前にペインを確認してください。ターミナルでは、送信後に文面を編集していなければ入力欄が空になります。
 
 ## [作業の再開](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#作業の再開)
 
@@ -117,7 +117,7 @@ Claude の入力欄で `@kana 本棚の短い名前を考えて` と入力する
 
 ### [Claude Desktop](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#claude-desktop)
 
-Code タブでプラグインをインストールしたローカルフォルダーを開き、`/kana Moonlit Books` の名前を自分のワークスペース名に置き換えて実行し、Vision を選びます。
+Code タブでプラグインをインストールしたローカルフォルダーを開き、`/kana` を実行します。自分のワークスペースを選んで **Vision** を開きます。
 
 ![同じ会話を Claude Desktop で開いた例](media/desktop.png)
 

@@ -6,7 +6,7 @@
 
 [Install](https://github.com/kanaerulabs/kanaeru-cc-marketplace#get-started) · [Videos](https://github.com/kanaerulabs/kanaeru-cc-marketplace#videos) · [Help](https://github.com/kanaerulabs/kanaeru-cc-marketplace#troubleshooting)
 
-**Seeing “Pick a workspace” for the first time?** Run `/kana setup` in the Claude Code prompt. Once a machine is ready, click **New workspace** or run `/kana new Pebble Timer`. The **Name** field searches existing workspaces.
+**Seeing “Pick a workspace” for the first time?** Run `/kana setup` in the Claude Code prompt. Once a machine is ready, click **New workspace** or run `/kana new`. The **Name** field searches existing workspaces.
 
 ## [Get started](https://github.com/kanaerulabs/kanaeru-cc-marketplace#get-started)
 
@@ -22,8 +22,8 @@ claude plugin install kana@kanaeru-cc-marketplace
 
 3. Start a new Claude Code session and run `/kana setup`. If prompted, run `/mcp`, choose **Kanaeru** and sign in with the same account. Run `/kana setup` again.
 4. If no runtime is ready, [connect a machine](https://app.kanaeru.ai/machine-connect) or wake your managed machine. Run `/kana setup` to check which runtimes are available.
-5. Run `/kana new Pebble Timer`. Enter a Vision description such as “A quiet 25-minute study timer that works offline. Plan it and stop before execution.” Choose a machine, runtime and model or use automatic selection. Press **Create workspace and start Vision**.
-6. Open **Vision** to see Kana’s first question. Choose an answer or type in the **@kana** field on the right. To return later, run `/kana Pebble Timer`.
+5. Run `/kana new` or click **New workspace**. Enter your workspace name in **Vision title** and what you want to achieve in **Vision description**. Choose a machine, runtime and model or use automatic selection. Press **Create workspace and start Vision**.
+6. Open **Vision** to see Kana’s first question. Choose an answer or type in the **@kana** field on the right.
 
 **Already have a workspace?** Run `/kana` and type part of its name into **Name**. Select the matching workspace and the session you want.
 
@@ -33,7 +33,7 @@ The default connection uses `https://api.kanaeru.ai/mcp/client`. Sign in through
 
 ## [Videos](https://github.com/kanaerulabs/kanaeru-cc-marketplace#videos)
 
-Watch Pebble Timer go from installation to the start of Planning. Choose a player below or open the wide version for the full window. The four walkthroughs share a staging workspace. We omitted sign-in details and completed the approvals with the Kana CLI. The Antigravity walkthrough shows Claude Code in its terminal.
+The videos use a sample workspace called **Pebble Timer** and show each step from installation to Planning. Choose a player below or open the wide version for the full window. The four walkthroughs share a staging workspace. We omitted sign-in details and completed the approvals with the Kana CLI. The Antigravity walkthrough shows Claude Code in its terminal.
 
 ### [Terminal](https://github.com/kanaerulabs/kanaeru-cc-marketplace#terminal)
 
@@ -91,9 +91,9 @@ If the connection drops during creation, choose **Retry the same request**. Kana
 
 ## [Send a message](https://github.com/kanaerulabs/kanaeru-cc-marketplace#send-a-message)
 
-In Claude Desktop, type directly in the **@kana** field in the pane. In a terminal, you can also run `/kana send Suggest a short name for our shelf`. Both send to the selected session without a Claude model turn.
+In Claude Desktop, type directly in the **@kana** field in the pane. In a terminal, you can also run `/kana send <your message>`. Both send to the selected session without a Claude model turn.
 
-The main Claude prompt also accepts `@kana Suggest a short name for our shelf`. The mod stops that prompt from reaching Claude. Claude Desktop can show “Prompt blocked by a hook” even when Kana received it. Look for your message in the pane before retrying. The terminal clears a delivered message if you have not edited it.
+The main Claude prompt also accepts `@kana <your message>`. The mod stops that prompt from reaching Claude. Claude Desktop can show “Prompt blocked by a hook” even when Kana received it. Look for your message in the pane before retrying. The terminal clears a delivered message if you have not edited it.
 
 ## [Pick up where you left off](https://github.com/kanaerulabs/kanaeru-cc-marketplace#pick-up-where-you-left-off)
 
@@ -119,7 +119,7 @@ In this example a book club asks Kana to name its shared shelf. Claude Code host
 
 ### [Claude Desktop](https://github.com/kanaerulabs/kanaeru-cc-marketplace#claude-desktop)
 
-In the Code tab, open a local folder with the plugin installed. Run `/kana Moonlit Books` with your own workspace name and choose Vision.
+In the Code tab, open a local folder with the plugin installed. Run `/kana`, select your workspace and open **Vision**.
 
 ![The same conversation open in the Code tab of Claude Desktop](media/desktop.png)
 
