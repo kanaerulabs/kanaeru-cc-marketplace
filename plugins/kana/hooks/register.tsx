@@ -214,15 +214,34 @@ async function decisions(P: Port, arg: string, kind: string | undefined): Promis
   return `${decisionTitle(action.title)}: ${(await P.state.notice.get()) || t('Kana did not record it.')}`
 }
 
-function sessionGuide() {
+function guideRows() {
   return [
-    t('Your workspace sessions'),
-    t('Vision · Describe your goal and agree on a roadmap.'),
-    t('Refinement · Revisit the roadmap anytime to split or reprioritize work.'),
-    t('Planning & Review · For each Outcome, check tasks and Blueprints before you approve work.'),
-    t('Execution · Follow the tasks and answer questions.'),
-    t('Delivery & Retro · Check the result and decide what to improve next.'),
-  ].join('\n')
+    [t('Vision'), t('Set the goal and agree on a roadmap.')],
+    [t('Refinement'), t('Change priorities or split work anytime.')],
+    [t('Planning & Review'), t('Check tasks and Blueprints for each Outcome.')],
+    [t('Execution'), t('Follow the work you approved.')],
+    [t('Delivery & Retro'), t('Check results and decide what to improve.')],
+  ] as const
+}
+
+function sessionGuide() {
+  return [t('Your workspace sessions'), ...guideRows().map(row => row.join(' · '))].join('\n')
+}
+
+function guidePanel({ Box, Text }: Els) {
+  return (
+    <Box key="session-guide" flexDirection="column" borderStyle="round" borderColor="suggestion" paddingX={1}>
+      <Text bold>{t('Your workspace sessions')}</Text>
+      {guideRows().map(([name, detail], i) => (
+        <Text key={'guide-' + i}><Text bold color="suggestion">{name}</Text>{'  '}{detail}</Text>
+      ))}
+    </Box>
+  )
+}
+
+function firstVisionHint({ Text }: Els, session: KanaSession | undefined | null, chat: KanaChat | null) {
+  if (session?.sessionType !== 'vision' || session.status !== 'active' || !chat || chat.hasEarlier || chat.messages.length > 2) return null
+  return <Text key="first-vision">{t('Start with your goal here. Use Refinement anytime to change the roadmap.')}</Text>
 }
 
 function sourcesView(els: Els, menu: SourceMenu, busy: string, notice: string, destination: string) {
@@ -506,6 +525,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
             {isNarrow && actions}
           </Box>
         )}
+        {!atHome && (screen === 'steps' || screen === 'review') && firstVisionHint(els, session, chat)}
         {careSplit && session && (
           <Box key="care" flexDirection="row" flexWrap="wrap" columnGap={2}>
             <Text dimColor>{t('In this task')}</Text>
@@ -547,7 +567,11 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         <Box flexDirection="column">
           {!busy && !workspaces?.items.length && <Box flexDirection="column" gap={1}>
             <Text dimColor>{t('New to Kana? Run /kana setup to check sign-in and machines.')}</Text>
-            <Text>{sessionGuide()}</Text>
+            <Box flexDirection="row" flexWrap="wrap" gap={1}>
+              <Link key="kana-sign-in" href="https://app.kanaeru.ai/login" label={t('Sign in to Kana')} />
+              <Link key="kana-connect" href="https://app.kanaeru.ai/machine-connect" label={t('Connect a machine')} />
+            </Box>
+            {guidePanel(els)}
           </Box>}
           {!workspaces && !busy && <Button key="load-workspaces" label={t('Show my workspaces')} variant="primary" onPress={act(P => K.loadWorkspaces(P))} />}
           {shown.map(item => (
@@ -555,7 +579,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
               {item.conversationId === selection?.conversationId ? '● ' : '○ '}{say(item.title)} <Text dimColor>{item.lastActivityAt.slice(0, 10)}</Text>
             </Button>
           ))}
-          {workspaces && shown.length === 0 && <Text dimColor>{t(workspaces.hasMore ? 'No workspace has that in its name among those read so far.' : 'No workspace has that in its name.')}</Text>}
+          {workspaces && workspaces.items.length > 0 && shown.length === 0 && <Text dimColor>{t(workspaces.hasMore ? 'No workspace has that in its name among those read so far.' : 'No workspace has that in its name.')}</Text>}
           {workspaces?.hasMore && <Button key="more-workspaces" label={t('Read more ({0} of {1})', workspaces.items.length, workspaces.total)} onPress={act(P => K.loadWorkspaces(P, true))} />}
         </Box>
       )
@@ -595,7 +619,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           {ofSelection(heldSessions) && (
             <Box key="outcomes" flexDirection="column">
               <Text bold>{t('Outcomes')} <Text dimColor>· {map.outcomes.length}</Text></Text>
-              {map.outcomes.length === 0 && <Text dimColor>{t('This workspace has no Outcome yet.')}</Text>}
+              {map.outcomes.length === 0 && guidePanel(els)}
               {map.outcomes.map((outcome, index) => {
                 // Not started: no session to open, so a line, not a button.
                 const tree = outcomeTree(els, overviewOf(outcome.outcomeId), tree_)
@@ -729,40 +753,43 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           <Text bold>{t('New workspace')}</Text>
           {!locked && <Button key="cancel-new" label={t('Cancel')} onPress={cancel} />}
         </Box>
-        <els.Input key="new-title" label={t('Vision title')} value={draft.title} placeholder={t('Reading Club')} submitLabel={t('save')}
-          onInput={title => void edit({ title })()} onSubmit={title => void edit({ title })()} />
-        <els.Input key="new-goal" rows={3} label={t('Vision description')} value={draft.goal} placeholder={t('What would you like to do?')} submitLabel={t('save')}
-          onInput={goal => void edit({ goal })()} onSubmit={goal => void edit({ goal })()} />
-        <Box flexDirection="column">
+        <Box key="workspace-form" flexDirection="column" overflowY="scroll" gap={1}>
+          {guidePanel(els)}
+          <els.Input key="new-title" label={t('Vision title')} value={draft.title} placeholder={t('Reading Club')} submitLabel={t('save')}
+            onInput={title => void edit({ title })()} onSubmit={title => void edit({ title })()} />
+          <els.Input key="new-goal" rows={3} label={t('Vision description')} value={draft.goal} placeholder={t('What would you like to do?')} submitLabel={t('save')}
+            onInput={goal => void edit({ goal })()} onSubmit={goal => void edit({ goal })()} />
           <Text dimColor>{t('Kana starts the conversation with this description.')}</Text>
-          <Text>{t('Vision sets the goal. Use Refinement anytime to change the roadmap. See /kana guide.')}</Text>
-        </Box>
-        <Box flexDirection="row" flexWrap="wrap" gap={1}>
-          {!locked && draft.sources.length < 30 && <Button key="add-context" label={'+ ' + t('Sources')} onPress={act(P => K.openSources(P))} />}
-          {draft.sources.map((item, i) => <Button key={'remove-source-' + i} label={'× ' + (item.title || item.url) + ' · ' + item.contextMode}
-            onPress={edit({ sources: draft.sources.filter((_, n) => n !== i) })} />)}
-        </Box>
-        <Box key="machines" flexDirection="column" overflowY="scroll" gap={1}>
-          {draft.choices.length > 0 && <Button key="auto-target" label={(target ? '' : '● ') + t('Automatic agent selection')}
-            onPress={edit({ choice: undefined, model: undefined })} />}
-          {!draft.choices.length && <Text>{t('No runtime is ready. Connect a machine in Kana, then run /kana setup again.')}</Text>}
-          {[...new Set(draft.choices.map(item => item.machineId))].map((id, i) => (
-            <Box key={'machine-' + i} flexDirection="column">
-              <Text bold>{draft.choices.find(item => item.machineId === id)?.name}</Text>
-              <Box flexDirection="row" flexWrap="wrap" gap={1}>
-                {draft.choices.map((item, choice) => item.machineId === id &&
-                  <Button key={'target-' + choice} label={(choice === draft.choice ? '● ' : '') + item.runtimeType}
-                    onPress={edit({ choice, model: undefined })} />)}
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            {!locked && draft.sources.length < 30 && <Button key="add-context" label={'+ ' + t('Sources')} onPress={act(P => K.openSources(P))} />}
+            {draft.sources.map((item, i) => <Button key={'remove-source-' + i} label={'× ' + (item.title || item.url) + ' · ' + item.contextMode}
+              onPress={edit({ sources: draft.sources.filter((_, n) => n !== i) })} />)}
+          </Box>
+          <Box key="machines" flexDirection="column" gap={1}>
+            {draft.choices.length > 0 && <Button key="auto-target" label={(target ? '' : '● ') + t('Automatic agent selection')}
+              onPress={edit({ choice: undefined, model: undefined })} />}
+            {!draft.choices.length && <Box flexDirection="column">
+              <Text>{t('No runtime is ready. Connect a machine in Kana, then run /kana setup again.')}</Text>
+              <Link key="connect-machine" href="https://app.kanaeru.ai/machine-connect" label={t('Connect a machine')} />
+            </Box>}
+            {[...new Set(draft.choices.map(item => item.machineId))].map((id, i) => (
+              <Box key={'machine-' + i} flexDirection="column">
+                <Text bold>{draft.choices.find(item => item.machineId === id)?.name}</Text>
+                <Box flexDirection="row" flexWrap="wrap" gap={1}>
+                  {draft.choices.map((item, choice) => item.machineId === id &&
+                    <Button key={'target-' + choice} label={(choice === draft.choice ? '● ' : '') + item.runtimeType}
+                      onPress={edit({ choice, model: undefined })} />)}
+                </Box>
               </Box>
-            </Box>
-          ))}
-          {target && <Box flexDirection="column">
-            <Text bold>{t('Model')}</Text>
-            <Box flexDirection="row" flexWrap="wrap" gap={1}>
-              {['', ...target.models].map((model, i) => <Button key={'model-' + i}
-                label={((draft.model || '') === model ? '● ' : '') + (model || t('Default'))} onPress={edit({ model })} />)}
-            </Box>
-          </Box>}
+            ))}
+            {target && <Box flexDirection="column">
+              <Text bold>{t('Model')}</Text>
+              <Box flexDirection="row" flexWrap="wrap" gap={1}>
+                {['', ...target.models].map((model, i) => <Button key={'model-' + i}
+                  label={((draft.model || '') === model ? '● ' : '') + (model || t('Default'))} onPress={edit({ model })} />)}
+              </Box>
+            </Box>}
+          </Box>
         </Box>
         {notice && <Text color="warning">{notice}</Text>}
         {target && <Text>{[target.name, target.runtimeType, draft.model].filter(Boolean).join(' · ')}</Text>}
