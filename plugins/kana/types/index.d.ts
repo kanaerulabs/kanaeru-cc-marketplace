@@ -65,6 +65,9 @@ export type KanaComposer =
   | { kind: 'switch'; conversationId: string; kanaSessionId: string; current: KanaTarget; choices: KanaChoice[]; next?: string }
 
 export type KanaSession = {
+  taskId?: string
+  taskSlug?: string
+  taskLabel?: string
   runtime?: KanaTarget
   id: string
   title: string

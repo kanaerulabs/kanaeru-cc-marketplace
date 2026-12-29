@@ -289,7 +289,9 @@ export async function translateWanted(T: Translator): Promise<void> {
     const work = async () => {
       while (isAnswering && wanted.size) {
         const batch = nextBatch()
-        const reply = await T.complete({ system: SYSTEM, prompt: JSON.stringify(batch.map(([, text]) => text)), schema: SCHEMA })
+        const reply = await T.complete({
+          system: SYSTEM, prompt: JSON.stringify(batch.map(([, text]) => text)), schema: SCHEMA,
+        }).catch(() => undefined)
         for (const [key] of batch) asked.delete(key)
         if (reply === undefined) {
           isAnswering = false

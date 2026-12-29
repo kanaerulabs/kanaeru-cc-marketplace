@@ -304,6 +304,9 @@ export function readSessions(data: Json, conversationId: string, readAt: number)
           status: text(raw.status) || 'unknown',
           ...(text(raw.outcomeId) ? { outcomeId: text(raw.outcomeId) } : {}),
           ...(text(raw.outcomeName) ? { outcomeName: text(raw.outcomeName) } : {}),
+          ...(text(raw.taskId) ? { taskId: text(raw.taskId) } : {}),
+          ...(text(raw.taskSlug) ? { taskSlug: text(raw.taskSlug) } : {}),
+          ...(text(raw.taskLabel) ? { taskLabel: text(raw.taskLabel) } : {}),
           ...(text(raw.sourceSessionType) ? { sourceSessionType: text(raw.sourceSessionType) } : {}),
           ...(steps ? { steps } : {}),
           ...(text(raw.startedAt) ? { startedAt: text(raw.startedAt) } : {}),
@@ -317,7 +320,7 @@ export function readSessions(data: Json, conversationId: string, readAt: number)
 }
 
 /**
- * One tab: every session of one kind and title, read as one. `sessionId` is
+ * One tab groups related sessions. `sessionId` is
  * the one a press opens; `careId`, on a Task tab only, is that task's PR Care
  * session, which is part of the task and never a tab of its own.
  */
@@ -339,11 +342,14 @@ const PHASE_LABEL: Record<string, TextKey> = {
 }
 const isLive = (status: string) => status === 'active' || status === 'needs-reopen'
 
-/**
- * Sessions as tabs, oldest first. Sessions of one kind (and, for a Task, one
- * title) share a tab, live if any of them is; the newest opens. A PR Care
- * session joins the Task tab of the same title.
- */
+// A task and its PR Care session share a tab even after a rename.
+// Older rosters only provided a slug or a title.
+function taskKey(item: KanaSession): string {
+  if (item.taskId) return 'id:' + item.taskId
+  if (item.taskSlug) return 'slug:' + item.taskSlug
+  return 'title:' + item.title
+}
+
 function tabsOf(oldestFirst: readonly KanaSession[]): SessionTab[] {
   const byKey = new Map<string, SessionTab>()
   for (const item of oldestFirst) {
@@ -355,13 +361,15 @@ function tabsOf(oldestFirst: readonly KanaSession[]): SessionTab[] {
     // A workspace has one Koa per source it took over from (Vision, Refinement):
     // each is a tab of its own, named for that source. An Outcome has one Koa.
     const source = type === 'koa' && !item.outcomeId && item.sourceSessionType ? item.sourceSessionType : ''
-    const key = `${type}:${named ? item.title : source}`
+    const identity = type === 'task-execution' ? taskKey(item) : named ? item.title : source
+    const key = `${type}:${identity}`
+    const taskPrefix = type === 'task-execution' && item.taskLabel ? item.taskLabel + ' · ' : ''
     const held = byKey.get(key)
     const tab = held ?? {
       sessionId: item.id,
       label: source
         ? `${shownKind} · ${tr(PHASE_LABEL[source] ?? words(source))}`
-        : named && item.title && item.title.toLowerCase() !== kind.toLowerCase() ? `${shownKind} · ${say(item.title)}` : shownKind,
+        : named && item.title && item.title.toLowerCase() !== kind.toLowerCase() ? `${shownKind} · ${taskPrefix}${say(item.title)}` : shownKind,
       status: item.status,
       sessionIds: [],
     }
