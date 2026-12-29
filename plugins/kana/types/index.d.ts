@@ -66,7 +66,9 @@ export type SourceMenu = {
 }
 export type KanaComposer = ({ unavailable?: string[]; reselect?: boolean } & (
   | { kind: 'new'; titleKey?: string; goalKey?: string; submittedLocale?: string; sources: SourceItem[]; id: string; choices: KanaChoice[]; title: string; goal: string; choice?: number; model?: string }
-  | { kind: 'switch'; conversationId: string; kanaSessionId: string; current: KanaTarget; choices: KanaChoice[]; next?: string }))
+  | { kind: 'switch'; conversationId: string; kanaSessionId: string; current: KanaTarget; choices: KanaChoice[]
+      id: string; canMove: boolean; checking?: boolean; next?: KanaChoice
+      handoff?: { sourceRuntimeId: string | null; summary: string; degraded: boolean; accepted?: boolean } }))
 
 export type KanaSession = {
   taskId?: string

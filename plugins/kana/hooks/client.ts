@@ -366,7 +366,7 @@ export function machineChoices(context: Json, machineId?: string) {
   if (context.kind === 'workspace-creation-context') {
     for (const item of list(context.targets)) {
       if (!isRecord(item) || !text(item.machineId) || !text(item.runtimeType)) continue
-      if (machineId && item.machineId !== machineId) continue
+      if (machineId && context.visionMachineSwitch !== true && item.machineId !== machineId) continue
       if (item.available !== true || context.eligible !== true) {
         unavailable.push([text(item.machineName), text(item.runtimeType), t('Unavailable')].filter(Boolean).join(' · '))
         continue
@@ -376,13 +376,26 @@ export function machineChoices(context: Json, machineId?: string) {
         runtimeType: text(item.runtimeType), models: list(item.models).map(text).filter(name => name && !blocked.has(name)) })
     }
   }
+  // A display name can refer to more than one connected machine. Keep
+  // duplicate names distinct in both the picker and its confirmation.
+  const names = new Map<string, Set<string>>()
+  for (const item of choices) {
+    if (!names.has(item.name)) names.set(item.name, new Set())
+    names.get(item.name)!.add(item.machineId)
+  }
+  for (const item of choices) {
+    const ids = names.get(item.name)!
+    if (ids.size < 2) continue
+    const suffix = item.machineId.slice(-8)
+    item.name += ' · ' + ([...ids].some(id => id !== item.machineId && id.endsWith(suffix)) ? item.machineId : suffix)
+  }
   if (context.reason === 'identity-link-required') unavailable.push(t('Finish account setup in Kana.'))
   return { choices, unavailable }
 }
 
 export function refreshChoices(old: KanaComposer, context: Json): KanaComposer {
   const update = machineChoices(context, old.kind === 'switch' ? old.current.machineId : undefined)
-  if (old.kind === 'switch') return { ...old, ...update, next: undefined }
+  if (old.kind === 'switch') return { ...old, ...update, id: draftId(), canMove: context.visionMachineSwitch === true, checking: false, next: undefined, handoff: undefined }
   if (old.submittedLocale) return old
   if (old.choice === undefined) return { ...old, ...update }
   const previous = old.choices[old.choice]
@@ -397,7 +410,7 @@ export async function recheck(P: Port, draft: KanaComposer): Promise<void> {
     await P.state.composer.set(old => {
       if (!old || old.kind !== draft.kind) return old
       if (old.kind === 'new' && draft.kind === 'new' && old.id === draft.id && !old.submittedLocale) return { ...refreshChoices(old, context), id: draftId() }
-      if (old.kind === 'switch' && draft.kind === 'switch' && inScope(draft, old) && !old.next) return refreshChoices(old, context)
+      if (old.kind === 'switch' && draft.kind === 'switch' && old.id === draft.id && !old.checking && !old.next) return refreshChoices(old, context)
       return old
     })
   })
@@ -411,9 +424,53 @@ export async function pickTarget(P: Port, title: string, session?: Scope & { kan
     if (session && !(await isCurrent(P, session))) return
     await P.state.notice.set(() => '')
     await P.state.composer.set(() => session
-      ? { kind: 'switch', ...session, choices, unavailable }
+      ? { kind: 'switch', ...session, choices, unavailable, id: draftId(), canMove: context.visionMachineSwitch === true }
       : { kind: 'new', sources: [], id: draftId(), title, goal: '', choices, unavailable })
   })
+}
+
+type Switch = Extract<KanaComposer, { kind: 'switch' }>
+
+function targetArgs(current: KanaTarget, next: KanaChoice): Json {
+  return { previousRuntime: current.runtimeType, expectedMachineId: current.machineId, visionRuntime: next.runtimeType,
+    ...(current.machineId !== next.machineId ? { visionMachineId: next.machineId } : {}) }
+}
+
+export async function selectTarget(P: Port, picker: Switch, next: KanaChoice): Promise<void> {
+  const { conversationId, kanaSessionId, current } = picker
+  const move = current.machineId !== next.machineId
+  if (!(await isCurrent(P, picker)) || (move && !picker.canMove)) return
+  const id = draftId()
+  const chosen = await P.state.composer.set(old => {
+    if (old?.kind !== 'switch' || old.id !== picker.id || old.checking || old.next) return old
+    if (!move && next.runtimeType === current.runtimeType) return null
+    return { ...old, id, checking: move, reselect: false, next }
+  })
+  if (!move || chosen?.id !== id) return
+  const handoff = await step(P, t('Checking saved work…'), async () => {
+    const context = await data(P, 'kanaeru_get_workspace_creation_context', {
+      conversationId, kanaSessionId, ...targetArgs(current, next),
+    })
+    const plan = context.handoff
+    if (context.visionMachineSwitch !== true || !machineChoices(context).choices.some(item => item.machineId === next.machineId && item.runtimeType === next.runtimeType) ||
+        !isRecord(plan) || plan.toMachineId !== next.machineId ||
+        (plan.fromMachineId !== undefined && plan.fromMachineId !== current.machineId) ||
+        (plan.sourceRuntimeId !== null && !text(plan.sourceRuntimeId)) ||
+        typeof plan.degradedRestore !== 'boolean' || !text(plan.contextSummary) ||
+        !(plan.required === true && plan.status === 'HANDOFF_REQUIRED' || plan.required === false && plan.status === 'READY'))
+      throw new Error(t('The destination changed. Refresh and select a runtime again.'))
+    const checkpoint = plan.fallbackCheckpoint
+    const summary = [text(plan.contextSummary)]
+    if (text(plan.toMachineName) && text(plan.toMachineName) !== next.name && !next.name.startsWith(text(plan.toMachineName) + ' · '))
+      summary.unshift(t('Destination: {0}', text(plan.toMachineName)))
+    if (isRecord(checkpoint) && checkpoint.missing === true) summary.push(t('No saved checkpoint. Only chat history is available.'))
+    if (isRecord(checkpoint) && text(checkpoint.committedAt)) summary.push(t('Last checkpoint: {0}', text(checkpoint.committedAt)))
+    if (typeof plan.stepsToRedo === 'number' && plan.stepsToRedo > 0) summary.push(t('Steps to repeat: {0}', String(plan.stepsToRedo)))
+    return { sourceRuntimeId: plan.sourceRuntimeId === null ? null : text(plan.sourceRuntimeId),
+      summary: summary.join(' '), degraded: plan.degradedRestore }
+  })
+  await P.state.composer.set(old => old?.kind !== 'switch' || old.id !== id ? old :
+    handoff ? { ...old, checking: false, handoff } : { ...old, checking: false, reselect: true, next: undefined })
 }
 
 export function canCreate(draft: Extract<KanaComposer, { kind: 'new' }>): boolean {
@@ -998,12 +1055,21 @@ export async function send(P: Port, message: string, origin?: 'prompt' | (Sessio
   if (origin && origin !== 'prompt' && target?.movedFrom) return refuse(t('This session ended. Choose an active session.'))
   let change: Json = {}
   const switchRuntime = origin === 'prompt' || (origin && !origin.followUp)
+  if (switchRuntime && composer?.reselect) return refuse(t('The destination changed. Refresh and select a runtime again.'))
+  if (switchRuntime && composer?.checking) return refuse(t('Checking saved work…'))
   if (switchRuntime && composer?.next) {
     const current = target?.session.runtime
     if (!inScope(composer, selection) || !current || target?.movedFrom || target?.session.sessionType !== 'vision' ||
         current.machineId !== composer.current.machineId || current.runtimeType !== composer.current.runtimeType)
       return refuse(t('The destination changed. Refresh and select a runtime again.'))
-    change = { visionRuntime: composer.next, previousRuntime: current.runtimeType, expectedMachineId: current.machineId }
+    change = targetArgs(current, composer.next)
+    if (composer.next.machineId !== current.machineId) {
+      const plan = composer.handoff
+      if (!plan || !composer.canMove) return refuse(t('The destination changed. Refresh and select a runtime again.'))
+      if (plan.degraded && !plan.accepted) return refuse(t('Review the recovery warning before sending.'))
+      change.handoffSourceRuntimeId = plan.sourceRuntimeId
+      if (plan.degraded) change.handoffAcceptDegraded = true
+    }
   }
   if (target?.movedFrom) await chooseSession(P, target.session.id)
   const base = await claimTurn(P, selection.conversationId, target?.session.id ?? selection.kanaSessionId, words)
@@ -1021,7 +1087,7 @@ export async function send(P: Port, message: string, origin?: 'prompt' | (Sessio
   }
   await keepTurn(P, base, sent)
   if (switchRuntime && composer?.next && await isCurrent(P, composer)) {
-    await P.state.composer.set(() => null)
+    await P.state.composer.set(old => old?.kind === 'switch' && old.id === composer.id ? null : old)
     await loadSessions(P)
   }
   if (target?.movedFrom) return { isSent: true, text: t('{0} is finished, so this went to {1}. Your message and her reply show there in the Kana pane.', tr(target.movedFrom), tr(target.session.title)), isMoved: true }

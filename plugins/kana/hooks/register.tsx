@@ -846,7 +846,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       <Box flexDirection="column">
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
           <Text bold>{tr(session.sessionType)}</Text>
-          <Text dimColor>{picker?.next ? current.runtimeType + ' → ' + picker.next : [current.runtimeType, current.model].filter(Boolean).join(' · ')}</Text>
+          <Text dimColor>{picker?.next ? picker.next.name + ' · ' + picker.next.runtimeType : [current.runtimeType, current.model].filter(Boolean).join(' · ')}</Text>
           {current.effort && <Text dimColor>{t('Effort {0}', current.effort)}</Text>}
           {current.contextPercent !== undefined && <Text dimColor>{t('Context {0}%', current.contextPercent)}</Text>}
           {session.sessionType === 'vision' && session.status === 'active' && !replying &&
@@ -859,17 +859,32 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           {picker && <Button key="cancel-runtime" label={t('Cancel')} onPress={cancel} />}
         </Box>
         {picker && !picker.next && <Box flexDirection="column">
-          <Text>{picker.choices[0]?.name || t('No runtime is ready on this machine.')}</Text>
-          <Box flexDirection="row" flexWrap="wrap" gap={1}>
-            {picker.choices.map((item, i) => <Button key={'runtime-' + i}
-              label={(item.runtimeType === current.runtimeType ? '● ' : '') + item.runtimeType}
-              onPress={act(P => P.state.composer.set(old => old?.kind === 'switch' && old.kanaSessionId === picker.kanaSessionId
-                ? item.runtimeType === current.runtimeType ? null : { ...picker, next: item.runtimeType } : old))} />)}
-          </Box>
+          {!picker.choices.some(item => item.machineId === current.machineId) &&
+            <Text color="warning">{picker.choices.length ? t('The current machine is unavailable. Choose a machine below.') : t('No runtime is ready on this machine.')}</Text>}
+          {[...new Set(picker.choices.map(item => item.machineId))].map(id => (
+            <Box key={'machine-' + id} flexDirection="column">
+              <Text bold>{picker.choices.find(item => item.machineId === id)?.name}</Text>
+              <Box flexDirection="row" flexWrap="wrap" gap={1}>
+                {picker.choices.map((item, i) => item.machineId === id &&
+                  <Button key={'runtime-' + i}
+                    label={(id === current.machineId && item.runtimeType === current.runtimeType ? '● ' : '') + item.runtimeType}
+                    onPress={act(P => K.selectTarget(P, picker, item))} />)}
+              </Box>
+            </Box>
+          ))}
           {!busy && <Button key="check-runtime" label={t('Recheck machines')} onPress={act(P => K.recheck(P, picker))} />}
-          {picker.unavailable?.map((line, index) => <Text key={'offline-' + index} dimColor>{line}</Text>)}
+          {!picker.canMove && !web && <Text>{t('Open this session in your Kana app to change machines.')}</Text>}
+          {!picker.canMove && web && <Link key="open-session" href={web + '/chat/' + encodeURIComponent(selection.conversationId) + '?sessionId=' + encodeURIComponent(session.id)} label={t('Change machines in this session in Kana')} />}
           {web && <Link key="wake" href={web + '/machine-connect'} label={t('Wake or connect')} />}
-          <Text dimColor>{t('To use another machine, start a new workspace with /kana new.')}</Text>
+        </Box>}
+        {picker?.handoff && <Box flexDirection="column">
+          <Text color={picker.handoff.degraded ? 'warning' : undefined}>{picker.handoff.summary}</Text>
+          {picker.handoff.degraded && !picker.handoff.accepted &&
+            <Button key="confirm-restore" label={t('Continue with available history')} onPress={act(async P => {
+              await P.state.composer.set(old => old?.kind === 'switch' && old.id === picker.id && old.handoff
+                ? { ...old, handoff: { ...old.handoff, accepted: true } } : old)
+              await P.state.notice.set(() => '')
+            })} />}
         </Box>}
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
           {newest && <Button key="latest" label={unread ? t('New reply ↓') : t('Latest')} variant={unread ? 'primary' : undefined} onPress={jump} />}
@@ -881,7 +896,8 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           onSubmit={message => void act(P => K.sendDraft(P, {
             conversationId: selection.conversationId, kanaSessionId: session.id,
           }, thread, message))()} />}
-        {picker?.next && <Text color="warning">{t('Send @kana followed by your message to switch to the default model for {0}.', picker.next)}</Text>}
+        {picker?.next && !picker.checking && (!picker.handoff?.degraded || picker.handoff.accepted) &&
+          <Text color="warning">{t('Your next message will use {0} on {1} with its default model.', picker.next.runtimeType, picker.next.name)}</Text>}
       </Box>
     )
     return targetBar
@@ -952,6 +968,9 @@ export const register: Register = (on, options) => {
       return next(e)
     }
     await update($, connectionAtom, () => url)
+    // Keep unsent Vision and message drafts. A runtime preview and any consent
+    // belong to the previous connection and must be requested again.
+    await update($, composerAtom, old => old?.kind === 'switch' ? null : old)
     icon = await $.fs.read(`${$.plugin.root}/.claude-plugin/icon.png`, { as: 'bytes' })
       .then(file => file.base64).catch(() => undefined)
     // This mod's own data folder: the pages and pictures of mockup screens.
