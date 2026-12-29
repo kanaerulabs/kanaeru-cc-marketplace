@@ -1,0 +1,13 @@
+{
+  "name": "kanaeru-cc-marketplace",
+  "description": "Kana for Claude Code",
+  "owner": {
+    "name": "Kanaeru Labs"
+  },
+  "plugins": [
+    {
+      "name": "kana",
+      "source": "./plugins/kana"
+    }
+  ]
+}

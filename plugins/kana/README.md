@@ -1,0 +1,51 @@
+# Kana for Claude Code
+
+Open a Kana workspace beside your conversation in Claude Code. Follow a session, answer Kana’s questions and review Blueprints without leaving your terminal.
+
+## Get started
+
+1. Accept your Kana invitation and [sign in to Kana](https://app.kanaeru.ai/login). Finish onboarding with the account you plan to use in Claude Code.
+2. [Connect a machine](https://app.kanaeru.ai/machine-connect). Choose an existing machine with an available runtime or follow the instructions to connect your computer. Your Kana session runs on that machine.
+3. In a terminal, install the plugin from the Kanaeru catalog.
+
+```sh
+claude plugin marketplace add kanaerulabs/kanaeru-cc-marketplace
+claude plugin install kana@kanaeru-cc-marketplace
+```
+
+4. Start a new interactive Claude Code session. In Orca, use a terminal tab. Run `/mcp`, select the Kanaeru connection and sign in through your browser. The plugin includes the public MCP URL, `https://api.kanaeru.ai/mcp/client`. Keep tokens out of chat.
+5. Run `/kana setup` to see the connected server and available machines. Open `/kana` and choose a workspace. For a new workspace, ask Claude to create one in Kana. Give it a title, your goal and the runtime you want. Creation starts a Vision session.
+6. Run `/kana Reading Club` with your workspace name. Select **Vision** to see Kana’s first question. Use the choices in the pane or type `@kana` followed by your message.
+
+Use a recent Claude Code version with mod support. Tested with Claude Code 2.1.358 on macOS. Fullscreen terminal layout docks the pane beside the chat. The main screen layout shows the pane inline. Close an Orca sidebar for more room.
+
+## Terminal colors
+
+Run `/kana theme` to see your current palette. Changes apply to the Kana pane and persist across sessions.
+
+| Command | Palette |
+| --- | --- |
+| `/kana theme default` | Balanced colors for light and dark terminals |
+| `/kana theme tide` | Aqua and blue on dark backgrounds |
+| `/kana theme iris` | Violet and rose on dark backgrounds |
+| `/kana theme matrix` | Green on dark backgrounds with distinct warning and error colors |
+
+## Review a decision
+
+Open the session and review the question, task or Blueprint. Press its approval button to prepare the revision shown. Follow the private confirmation link in the pane. Sign in as the same person and confirm in your browser within ten minutes. Return to the pane and press **Refresh**. If the link expires, prepare a new one. Never share a confirmation link.
+
+Use `/kana decide` to list pending decisions and `/kana refresh` to reload the current view. A surface without a pane cannot show the private link. Open the same review on your computer. Legacy servers that issue a private receipt can still record a decision directly on a press.
+
+## Connections and privacy
+
+The plugin uses Claude Code’s MCP connection for workspace access. If you use a separate trusted Kana deployment, add its full client endpoint with `claude mcp add --scope user --transport http my-kana <client-endpoint>` and sign in with `/mcp`. Set **Kana MCP server** to the server name in the plugin options. Confirm the selected server with `/kana setup` before sending a message.
+
+Claude Code keeps the last workspace selection and recent chat excerpts locally. The pane polls the connected server for updates. Optional Japanese translation sends the text in the pane to Claude and uses your Claude allowance. Set **Pane language** to `ja` for Japanese or `en` for English. Review the original before confirming.
+
+Mockup Blueprints can run generated HTML in a sandboxed frame in a separate local Chromium profile. Large or unsupported mockups can fall back to an outline. Only open working screens from workspaces you trust. Only install trusted plugins.
+
+## Update or remove
+
+Run `claude plugin marketplace update kanaeru-cc-marketplace` and `claude plugin update kana@kanaeru-cc-marketplace`. Restart Claude Code. To remove the plugin, run `claude plugin uninstall kana@kanaeru-cc-marketplace`.
+
+[Support](https://www.kanaeru.ai/contact) · [Privacy](https://app.kanaeru.ai/privacy) · [Terms](https://app.kanaeru.ai/legal/terms) · [License](LICENSE)

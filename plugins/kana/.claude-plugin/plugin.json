@@ -1,0 +1,39 @@
+{
+  "name": "kana",
+  "version": "0.2.0",
+  "description": "Open Kana workspaces beside Claude Code. Follow sessions, answer questions, review Blueprints and confirm decisions in your browser.",
+  "author": {
+    "name": "Kanaeru Labs"
+  },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "server": {
+      "type": "string",
+      "title": "Kana MCP server",
+      "description": "Use auto to find Kana, or enter a server name from /mcp. A server name is not a URL.",
+      "default": "auto"
+    },
+    "language": {
+      "type": "string",
+      "title": "Pane language",
+      "description": "The language of the Kana pane: en or ja. auto is English. In Japanese, what Kana writes is translated as it is shown, which uses a little of your Claude usage; a button shows her original.",
+      "default": "auto"
+    }
+  },
+  "homepage": "https://www.kanaeru.ai",
+  "repository": "https://github.com/kanaerulabs/kanaeru-cc-marketplace",
+  "license": "SEE LICENSE IN LICENSE",
+  "keywords": [
+    "kanaeru",
+    "workspaces",
+    "blueprints",
+    "developer-tools"
+  ],
+  "privacyPolicyUrl": "https://app.kanaeru.ai/privacy",
+  "mcpServers": {
+    "kanaeru": {
+      "type": "http",
+      "url": "https://api.kanaeru.ai/mcp/client"
+    }
+  }
+}
