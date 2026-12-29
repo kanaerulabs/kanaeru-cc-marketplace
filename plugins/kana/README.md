@@ -72,11 +72,11 @@ Run `/kana theme` to see your current palette. Changes apply to the Kana pane an
 
 ## Review a decision
 
-Open the session and review the question, task or Blueprint. If the card shows **Review in Kana**, open the session with the same account, review the current details there and refresh the pane. For a custom server, open the workspace in your own Kana deployment. A link alone never records an approval.
+Review the details in the Kana pane, including the revision and any runtime shown. On connections that support pane approvals, **one press records your decision** through your signed-in Kana MCP connection. Approving a Blueprint leaves execution pending. Approving execution or starting Retro can start work on the displayed runtime.
 
-If the card has an approval button, press it to prepare the revision shown. Follow the private confirmation link in the pane. Sign in as the same person and complete the approval in your browser within ten minutes. Return to the pane and press **Refresh**. If the link expires, prepare a new one. Never share a confirmation link.
+If your server requires browser confirmation, the pane shows a private link after you press the button. The decision stays pending until you confirm in your browser with the same account. Never share the link. If it expires, select **Get a new link**. If you see **Review in Kana**, open the session in your Kana deployment. After confirming, press **Refresh** in the pane.
 
-Use `/kana decide` to list pending decisions and `/kana refresh` to reload the current view. A surface without a pane cannot show the private link. Open the same review on your computer. Legacy servers that issue a private receipt can still record a decision directly on a press.
+Use `/kana decide` to list pending decisions and `/kana refresh` to reload the view. Commands cannot record decisions. If your screen has no pane, open the same review on your computer.
 
 ## Connections and privacy
 
@@ -100,7 +100,7 @@ Mockup Blueprints can run generated HTML in a sandboxed frame in a separate loca
 
 ### What runs locally
 
-The mod registers the Kana command and handles messages that start with `@kana`. It sends the message and the selected workspace and session identifiers through Claude Code’s configured Kana MCP connection. It reads sessions, questions, reviews, and sources from that connection. Source searches send your query or URL to Kana. You choose when to start Vision, attach a source, answer a question or prepare a decision. The mod filters decision tools to keep those actions under your control. It reads the terminal draft after a successful send so it can clear the delivered message.
+The mod registers the Kana command and handles messages that start with `@kana`. It sends the message and the selected workspace and session identifiers through Claude Code’s configured Kana MCP connection. It reads sessions, questions, reviews, and sources from that connection. Source searches send your query or URL to Kana. You choose when to start Vision, attach a source, answer a question or approve a decision. The mod filters decision tools to keep those actions under your control. It reads the terminal draft after a successful send so it can clear the delivered message.
 
 For interactive mockups, the mod looks for a local Chromium browser. It writes HTML previews in the plugin data folder and starts a local browser process through `/bin/sh`. It uses the browser’s debugging pipe to show the preview and relay interactions. On macOS, `/usr/bin/open` opens an HTML preview. When the browser exits, `/bin/rm` removes its temporary profile. The pane reads its icon from the PNG included in the plugin. Use the web app for account setup, provider authorization and machine administration.
 
@@ -116,7 +116,7 @@ These tools use the selected Kana MCP connection. Claude Code handles authentica
 | Inspect work, questions or a Blueprint | `kanaeru_read_task`, `kanaeru_read_outcome`, `kanaeru_list_outcome_tasks`, `kanaeru_prepare_question_round`, `kanaeru_open_artifact`, `kanaeru_render_blueprint_artifact` |
 | Start a workspace or attach a source | `kanaeru_create_workspace`, `kanaeru_attach_context_source` |
 | Send, reply or follow a response | `kanaeru_send_message`, `kanaeru_answer_question_round`, `kanaeru_answer_understanding_gap`, `kanaeru_wait_for_response`. After the last open question, the pane can tell the selected Outcome session that you answered. |
-| Request a decision | `kanaeru_prepare_human_action`, `kanaeru_prepare_blueprint_approval`. On servers that return a private ticket, the pane can call `kanaeru_submit_human_action` or `kanaeru_approve_blueprint` for that decision. |
+| Press an approval button | `kanaeru_prepare_human_action`, `kanaeru_prepare_blueprint_approval`. On servers that return a private ticket, the pane can call `kanaeru_submit_human_action` or `kanaeru_approve_blueprint` for that decision. |
 
 The `tool.offer` and `tool.call` hooks hide and deny human decision tools for the model. The `mcp.call` hook denies calls to those tools from other plugins. After a Kana message or answer, the `tool.call` hook refreshes the chat. The `prompt.submit` hook routes messages that start with `@kana`. Normal prompts continue to Claude.
 

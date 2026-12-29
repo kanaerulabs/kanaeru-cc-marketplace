@@ -127,6 +127,7 @@ export type Port = {
     wordsIn: Cell<string>
     sending: Cell<string[]>
   }
+  paneApprovalAvailable?: boolean
   mcp: (server: string, tool: string, args: Json) => Promise<McpResult>
   connectKana: () => Promise<string | undefined>
   tools: () => Promise<readonly { name: string }[]>
@@ -157,6 +158,8 @@ const RECENT_KEPT = 4
 let configuredServer = ''
 /** Bumped by every new turn, so an older follow loop stops. */
 let followGeneration = 0
+/** A new read or an approval supersedes an earlier decision read. */
+let reviewGeneration = 0
 /** The reply this module copy's live follow loop reads; a reload starts with none. */
 let following: string | undefined
 /** Bumped to stop the live chat loop; a session change or a new loop does it. */
@@ -548,6 +551,7 @@ async function forget(P: Port, workspace: boolean): Promise<void> {
   }
   // Another session's reply is not this one's: stop following it.
   followGeneration += 1
+  reviewGeneration += 1
   following = undefined
   liveGeneration += 1
   liveRunning = false
@@ -932,7 +936,11 @@ export async function startLiveChat(P: Port): Promise<void> {
       return
     }
     try {
+      // For a turn sent here, finishTurn reads the decisions. A reply that
+      // started elsewhere only has this live loop.
+      const followed = needsFollow(await P.state.turn.get())
       await loadChat(P, true)
+      if (!followed && generation === liveGeneration && !(await isReplyComing(P))) await catchUpReview(P)
       failures = 0
     } catch {
       failures += 1
@@ -1075,10 +1083,13 @@ async function settleTurn(P: Port, turn: KanaTurn): Promise<void> {
 }
 
 async function finishTurn(P: Port, turn: KanaTurn): Promise<void> {
+  if (!(await isCurrent(P, turn))) return
   await loadChat(P)
-  await P.state.review.set(() => null)
-  if (turn.status === 'complete') P.toast(t('Kana replied'))
-  else await P.state.notice.set(() => t('Kana did not reply ({0}). Refresh, then send again if needed.', tr(turn.status.replace(/_/g, ' '))))
+  if (!(await isCurrent(P, turn))) return
+  if (turn.status === 'complete') {
+    P.toast(t('Kana replied'))
+    await catchUpReview(P)
+  } else await P.state.notice.set(() => t('Kana did not reply ({0}). Refresh, then send again if needed.', tr(turn.status.replace(/_/g, ' '))))
 }
 
 /**
@@ -1240,6 +1251,7 @@ async function sendAnswers(P: Port, held: KanaRound, chosen: KanaPicks): Promise
 
 /** Reads the decisions the newest reply carries; when the Overview or the Blueprints open. */
 export async function loadReview(P: Port, quiet = false): Promise<void> {
+  const generation = ++reviewGeneration
   const selection = await P.state.selection.get()
   if (!selection?.kanaSessionId) return
   if (!(await selectedChat(P))) await loadChat(P)
@@ -1250,13 +1262,16 @@ export async function loadReview(P: Port, quiet = false): Promise<void> {
   }
   const source = { conversationId: selection.conversationId, kanaSessionId: selection.kanaSessionId, messageId: reply.id }
   await step(P, t('Reading decisions'), async () => {
-    const read_ = readReview(await data(P, 'kanaeru_get_contextual_ui', source), source, await P.now())
-    if (!(await isCurrent(P, source))) return
+    // Older servers reject unknown arguments, even on reads.
+    await loadCapability(P)
+    if (generation !== reviewGeneration || !(await isCurrent(P, source))) return
+    const args = paneRequest(P, source)
+    const read_ = readReview(await data(P, 'kanaeru_get_contextual_ui', args), source, await P.now())
+    if (!(await isCurrent(P, source)) || generation !== reviewGeneration) return
     await P.state.review.set(() => ({ ...source, ...read_ }))
     if (read_.outcomeId && !selection.outcomeId)
       await P.state.selection.set(held => (held && inScope(source, held) ? { ...held, outcomeId: read_.outcomeId!, ...(read_.outcomeName ? { outcomeName: read_.outcomeName } : {}) } : held))
   })
-  await loadCapability(P)
 }
 
 /**
@@ -1284,17 +1299,26 @@ export async function loadOverview(P: Port): Promise<void> {
  */
 export async function catchUp(P: Port): Promise<void> {
   await loadChat(P)
+  await catchUpReview(P)
+}
+
+async function catchUpReview(P: Port): Promise<void> {
+  const generation = reviewGeneration
   const screen = await P.state.screen.get()
   if (screen !== 'review' && screen !== 'steps') return
   const selection = await P.state.selection.get()
   const review = await P.state.review.get()
   const reply = latestReply(await selectedChat(P))
   if (!selection || !reply) return
-  if (!review || !inScope(scopeOf(selection), review) || review.messageId !== reply.id) await loadOverview(P)
+  // Keep an active confirmation visible until the person refreshes it.
+  if (review && inScope(scopeOf(selection), review) &&
+      (review.messageId === reply.id || review.actions.some(action => action.confirmUrl))) return
+  if ((await P.state.sending.get()).some(key => key.startsWith('decide-') || key.startsWith('approve-bp-'))) return
+  if (generation === reviewGeneration) await loadOverview(P)
 }
 
 /** What this connection says about app-only decisions; a read, never a grant. */
-export async function loadCapability(P: Port): Promise<void> {
+async function loadCapability(P: Port): Promise<void> {
   // A reconnect in a fresh mod session creates a new port. A refresh alone
   // cannot restore a tool that this host just refused on the same port.
   const availability = async (action: boolean, blueprint: boolean) => {
@@ -1305,6 +1329,7 @@ export async function loadCapability(P: Port): Promise<void> {
   }
   try {
     const answer = await data(P, 'kanaeru_read_app_capabilities', { hostServerTools: true })
+    P.paneApprovalAvailable = answer.humanActionCapability === 'ready' && answer.paneApprovalAvailable === true
     if (answer.humanActionCapability !== 'ready') {
       await P.state.capability.set(() => 'web')
       return
@@ -1314,6 +1339,7 @@ export async function loadCapability(P: Port): Promise<void> {
       return
     }
   } catch {
+    P.paneApprovalAvailable = false
     // Older connections can only report tools in their public list.
   }
   const server = await serverName(P)
@@ -1325,6 +1351,10 @@ export async function loadCapability(P: Port): Promise<void> {
   const action = has('kanaeru_prepare_human_action')
   const blueprint = has('kanaeru_prepare_blueprint_approval')
   await availability(action, blueprint)
+}
+
+function paneRequest(P: Port, args: Json): Json {
+  return P.paneApprovalAvailable ? { ...args, paneReviews: true } : args
 }
 
 export function canPrepare(capability: string, kind: 'action' | 'blueprint'): boolean {
@@ -1353,17 +1383,18 @@ export async function decide(P: Port, displayed: DisplayedDecision): Promise<voi
     return
   }
   if (!(await once(P, pressKey.decision(displayed.action), () => record(P, displayed))))
-    // The card has no button then; a typed /kana decide still gets here.
     await P.state.notice.set(() => t('This decision is already being recorded.'))
 }
 
 async function record(P: Port, { source, action }: DisplayedDecision): Promise<void> {
-  const asked = humanActionArgs(source, action)
+  reviewGeneration += 1
+  const displayed = humanActionArgs(source, action)
+  const asked = paneRequest(P, displayed)
   const done = await step(P, t('Preparing: {0}', tr(action.buttonLabel)), async () => {
     const preparation = await call(P, 'kanaeru_prepare_human_action', asked)
     const widgetActionTicket = readPreparation(preparation, 'kanaeru/humanActionTicket', 'kanaeru-human-action-prepared', asked)
     if (typeof widgetActionTicket !== 'string') return widgetActionTicket
-    if (action.confirmUrl) throw new Error(t('Refresh the review before approving.'))
+    if (action.confirmUrl || !asked.paneReviews) throw new Error(t('Refresh the review before approving.'))
     return readHumanReceipt(await data(P, 'kanaeru_submit_human_action', { ...asked, widgetActionTicket }), action)
   })
   if (!done) return
@@ -1371,7 +1402,7 @@ async function record(P: Port, { source, action }: DisplayedDecision): Promise<v
     await P.state.review.set(current => {
       if (!current || !inScope(source, current) || current.messageId !== source.messageId) return current
       return { ...current, actions: current.actions.map(item =>
-        JSON.stringify(humanActionArgs(source, item)) === JSON.stringify(asked) ? { ...item, ...done } : item) }
+        JSON.stringify(humanActionArgs(source, item)) === JSON.stringify(displayed) ? { ...item, ...done } : item) }
     })
     await P.state.notice.set(() => t('Confirm in the Kana pane. Nothing recorded yet. Refresh after confirming.'))
     return
@@ -1549,12 +1580,13 @@ export async function approveBlueprint(P: Port, held: KanaBlueprint): Promise<vo
 }
 
 async function approve(P: Port, held: KanaBlueprint): Promise<void> {
-  const asked = blueprintApprovalArgs(held)
+  reviewGeneration += 1
+  const asked = paneRequest(P, blueprintApprovalArgs(held))
   const version = await step(P, t('Preparing {0} v{1}', tr(held.title), held.version), async () => {
     const preparation = await call(P, 'kanaeru_prepare_blueprint_approval', asked)
     const widgetBlueprintApprovalTicket = readPreparation(preparation, 'kanaeru/blueprintApprovalTicket', 'kanaeru-blueprint-approval-prepared', asked)
     if (typeof widgetBlueprintApprovalTicket !== 'string') return widgetBlueprintApprovalTicket
-    if (held.confirmUrl) throw new Error(t('Refresh the review before approving.'))
+    if (held.confirmUrl || !asked.paneReviews) throw new Error(t('Refresh the review before approving.'))
     return readBlueprintApproval(await data(P, 'kanaeru_approve_blueprint', { ...asked, widgetBlueprintApprovalTicket }), held)
   })
   if (version === undefined) return

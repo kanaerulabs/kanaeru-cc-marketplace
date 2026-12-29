@@ -148,11 +148,13 @@ Run `/kana theme` to see your current palette. Changes apply to the Kana pane an
 
 Press **Review Architecture** or another Blueprint in **Waiting on you**. The pane opens that Blueprint directly. Check the title and version. **Back to the session** returns you to Planning or Review. Opening a Blueprint leaves it pending.
 
-If the card shows **Review in Kana**, open the session with the same account, review the current details there and refresh the pane. For a custom server, open the workspace in your own Kana deployment. A link alone never records an approval.
+Check the revision and any runtime shown before you press **Approve**. Approving a Blueprint leaves execution pending. Approving execution or starting Retro can start work on the displayed runtime.
 
-If the card has an approval button, press it to prepare the revision shown. Follow the private confirmation link in the pane. Sign in as the same person and complete the approval in your browser within ten minutes. Return to the pane and press **Refresh**. If the link expires, prepare a new one. Never share a confirmation link.
+- **Pane approval enabled** — One click records your decision through the signed-in Kana connection. Wait for the receipt before moving on.
+- **Confirm in your browser** — The decision is still pending. Open the private link, confirm with the same account within ten minutes and press **Refresh** in the pane. Keep the link private.
+- **Review in Kana** — Open the same session on your organization’s Kana server and review the current details there.
 
-Use `/kana decide` to list pending decisions and `/kana refresh` to reload the current view. A surface without a pane cannot show the private link. Open the same review on your computer. Legacy servers that issue a private receipt can still record a decision directly on a press.
+Use `/kana decide` to list pending decisions and `/kana refresh` to reload the view. Commands cannot approve decisions.
 
 ## [Troubleshooting](https://github.com/kanaerulabs/kanaeru-cc-marketplace#troubleshooting)
 

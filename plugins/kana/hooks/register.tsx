@@ -182,19 +182,13 @@ const go = (screen: KanaScreen, load?: (P: Port) => Promise<void>) =>
     if (load) await load(P)
   })
 
-/**
- * `/kana decide`: the decisions as text, for a surface that draws no pane
- * (the Claude iPhone app over Remote Control draws no mod UI at all). With no
- * `arg` it lists what waits; with a number it prepares that one. Only the person's own typed command decides: the model, the SDK
- * and other plugins get the list, never a decision.
- */
-async function decisions(P: Port, arg: string, kind: string | undefined): Promise<string> {
-  const command = '/kana decide'
-  if (!arg) await K.loadReview(P)
+/** Commands may list decisions. Only a button in the pane may record one. */
+async function decisions(P: Port): Promise<string> {
+  await K.loadReview(P)
   // `/kana <workspace>` picks no session, and decisions belong to one: look
   // through the workspace's own sessions, then each Outcome's current one,
   // and open the first that holds a decision.
-  if (!arg && !(await P.state.selection.get())?.kanaSessionId) {
+  if (!(await P.state.selection.get())?.kanaSessionId) {
     await K.loadSessions(P)
     const map = workspaceMap((await P.state.sessions.get())?.items ?? [])
     for (const sessionId of [...map.shared.map(tab => tab.sessionId), ...map.outcomes.map(outcome => outcome.currentId).filter(Boolean)]) {
@@ -211,16 +205,8 @@ async function decisions(P: Port, arg: string, kind: string | undefined): Promis
     const link = K.reviewUrl(K.webOrigin(await K.serverName(P)), held)
     return [open.map(action => decisionTitle(action.title, say)).join('\n'), t('Open this workspace in Kana to review. Then run /kana refresh.'), link].filter(Boolean).join('\n')
   }
-  if (!arg) {
-    const list = open.map((action, index) => `${index + 1}. ${decisionTitle(action.title, say)} [${tr(action.buttonLabel)}]\n${sayMarkdown(action.review.slice(0, 4_000))}`).join('\n\n')
-    return t("Waiting on you:\n\n{0}\n\nType {1} 1{2} to decide it.", list, command, open.length > 1 ? t(' (or another number)') : '')
-  }
-  const index = Number(arg) - 1
-  const action = Number.isInteger(index) ? open[index] : undefined
-  if (!action) return t('No decision {0}. Type {1} to list them.', arg, command)
-  if (kind !== 'composer' && kind !== 'bridge') return t('Only your own typed {0} makes a decision.', command)
-  await K.decide(P, { source: { conversationId: held.conversationId, kanaSessionId: held.kanaSessionId, messageId: held.messageId }, action })
-  return `${decisionTitle(action.title)}: ${(await P.state.notice.get()) || t('Kana did not record it.')}`
+  const list = open.map((action, index) => `${index + 1}. ${decisionTitle(action.title, say)} [${tr(action.buttonLabel)}]\n${sayMarkdown(action.review.slice(0, 4_000))}`).join('\n\n')
+  return t("Waiting on you:\n\n{0}\n\nOpen the Kana pane to review and approve.", list)
 }
 
 function guideRows() {
@@ -387,6 +373,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       await drawOpened(P, artifactId)
     })
   const refresh = act(async P => {
+    await P.state.notice.set(() => '')
     await K.refresh(P)
     const held = await P.state.blueprint.get()
     if (held) await drawOpened(P, held.artifactId)
@@ -787,7 +774,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         </Box>
         <Box key="workspace-form" flexDirection="column" overflowY="scroll" gap={1}>
           {guidePanel(els)}
-          <els.Input key={draft.titleKey ?? 'new-title'} label={t('Vision title')} value={draft.title} placeholder={t('Reading Club')} submitLabel={t('save')}
+          <els.Input key={draft.titleKey ?? 'new-title'} label={t('Vision title')} value={draft.title} placeholder={t('Enter your workspace name')} submitLabel={t('save')}
             onInput={title => void edit({ title })()} onSubmit={title => void edit({ title, titleKey: 'new-title-' + K.draftId() })()} />
           <els.Input key={draft.goalKey ?? 'new-goal'} rows={3} label={t('Vision description')} value={draft.goal} placeholder={t('What would you like to do?')} submitLabel={t('save')}
             onInput={goal => void edit({ goal })()} onSubmit={goal => void edit({ goal, goalKey: 'new-goal-' + K.draftId() })()} />
@@ -952,8 +939,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'kana',
-      description: t('Open Kana: /kana [workspace] · /kana inbox · /kana setup · /kana guide · /kana theme · /kana decide [n] · /kana refresh · /kana link'),
-      argumentHint: t('[workspace] | inbox | setup | guide | theme [name] | decide [n] | refresh | link'),
+      description: t('Open Kana: /kana [workspace] · /kana inbox · /kana setup · /kana guide · /kana theme · /kana decide · /kana refresh · /kana link'),
+      argumentHint: t('[workspace] | inbox | setup | guide | theme [name] | decide | refresh | link'),
     })
     // Session state survives /reload-plugins. Never replay a draft or a poll on a different endpoint.
     const previous = await read($, connectionAtom) || (await read($, wordsInAtom) ? K.DEFAULT_URL : '')
@@ -1039,7 +1026,8 @@ export const register: Register = (on, options) => {
       },
       // The engine omits app-only tools from the model's list. Only fixed
       // app operations chosen by this pane may use the app channel.
-      mcp: (server, tool, args) => (HUMAN_ONLY_TOOLS as readonly string[]).includes(tool)
+      mcp: (server, tool, args) => (HUMAN_ONLY_TOOLS as readonly string[]).includes(tool) ||
+          (tool === 'kanaeru_get_contextual_ui' && args.paneReviews === true)
         ? $.mcp.call(server, tool, args, { asApp: true })
         : $.mcp.call(server, tool, args),
       connectKana: async () => {
@@ -1109,7 +1097,7 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // ── The one command: /kana [workspace] | inbox | setup | guide | theme [name] | decide [n] | refresh | link ────
+  // ── The one command: /kana [workspace] | inbox | setup | guide | theme [name] | decide | refresh | link ────
   // Five commands (kana, kana-refresh, kana-decide, kana-link, kana-board)
   // crowded the slash menu; one command with a word after it says the same.
 
@@ -1134,9 +1122,10 @@ export const register: Register = (on, options) => {
       }
       return { text: t('Terminal theme · {0}\n/kana theme default | tide | iris | matrix', await read($, themeAtom)) }
     }
-    const deciding = /^decide(?:\s+(\S+))?$/i.exec(name)
-    if (deciding) return { text: await decisions(P, deciding[1] ?? '', e.origin?.kind) }
+    if (/^decide$/i.test(name)) return { text: await decisions(P), isTextDisplayOnly: true }
+    if (/^decide\s/i.test(name)) return { text: t('Nothing was approved. Open the Kana pane to review and approve.'), isTextDisplayOnly: true }
     if (/^refresh$/i.test(name)) {
+      await P.state.notice.set(() => '')
       await K.refresh(P)
       return { text: statusLine(await read($, selectionAtom), await read($, reviewAtom), await read($, turnAtom)) }
     }
@@ -1177,14 +1166,13 @@ export const register: Register = (on, options) => {
       void K.refresh(P)
     }
     // A phone draws no pane: what waits on the person comes as text instead.
-    if (e.origin?.kind === 'bridge' && (await read($, selectionAtom))) return { text: await decisions(P, '', e.origin.kind) }
+    if (e.origin?.kind === 'bridge' && (await read($, selectionAtom))) return { text: await decisions(P) }
     const selection = await read($, selectionAtom)
     const line = statusLine(selection, await read($, reviewAtom), await read($, turnAtom))
     return {
       text: placed.isPlaced
         ? t('{0}. The Kana pane is open.', line)
-        : K.usesDedicatedUrl() ? line + ' ' + t('Open the workspace in your organization’s Kana app.')
-        : t("{0}.\nThis surface shows no pane. Type /kana decide to list what waits on you, or finish reviews in Claude chat: {1}", line, claudeChatLink(selection)),
+        : t("{0}.\nCheck the Kana pane or type /kana decide to see pending reviews.", line),
     }
   })
 
@@ -1482,7 +1470,7 @@ function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, ind
       {action.confirmUrl && <Link key={'confirm-' + key} href={action.confirmUrl} label={t('Review and confirm in your browser')} />}
       {decisionLink === undefined && <Text dimColor>{action.confirmUrl ? t('Nothing recorded yet. Refresh after confirming.') : t('Review the details before approving.')}</Text>}
       {translatedNote(els, 'decision-translated', action.review) as never}
-      <Markdown key={`ar-${index}`} text={sayMarkdown(action.review.slice(0, 30_000))} />
+      {pages(action.review).map((part, i) => <Markdown key={`ar-${index}-${i}`} text={sayMarkdown(part)} />)}
     </Box>
   )
 }
@@ -1692,7 +1680,7 @@ function kanaLine(els: Els, key: string, text: string): unknown {
   const { Box, Image, Text } = els
   return (
     <Box key={key} flexDirection="row" gap={1} alignItems="center">
-      {icon && <Image source={{ png: icon }} columns={2} rows={1} alt="Kana" />}
+      {icon && <Image source={{ png: icon }} columns={2} rows={1} alt="" />}
       <Text color="claude">{text}</Text>
     </Box>
   )
@@ -2099,6 +2087,12 @@ function blueprintView(
   const renderContent = () => {
     const body = (
       <Box flexDirection="column" gap={1}>
+        <Box key="ask" flexDirection="column">
+          {view.selection?.kanaSessionId && view.selection.outcomeId === bp.outcomeId
+            ? <Input key={`ask-kana-${bp.artifactId}-v${bp.version}`} label={t('Request changes or ask Kana')} placeholder={part && !leadsWithPicture ? t('What should change on "{0}", or a question', say(part.title)) : t('What should change, or a question')} submitLabel={t('send')}
+            onSubmit={words => void (port && K.askAbout(port, bp, view.selection, part && !leadsWithPicture ? part.title : '', words))} />
+            : <Text dimColor>{t('Open a session for this Outcome to ask about the Blueprint.')}</Text>}
+        </Box>
         {bp.picture && Svg ? (
           <Box key="picture-box" flexDirection="column">
             {zooms}
@@ -2129,12 +2123,6 @@ function blueprintView(
           },
         })) as never) : null}
         {hasScreens && screens?.note ? <Text dimColor>{screens.note}</Text> : null}
-        <Box key="ask" flexDirection="column">
-          {view.selection?.kanaSessionId && view.selection.outcomeId === bp.outcomeId
-            ? <Input key={`ask-kana-${bp.artifactId}-v${bp.version}`} label={t('Ask Kana')} placeholder={part && !leadsWithPicture ? t('What should change on "{0}", or a question', say(part.title)) : t('What should change, or a question')} submitLabel={t('send')}
-            onSubmit={words => void (port && K.askAbout(port, bp, view.selection, part && !leadsWithPicture ? part.title : '', words))} />
-            : <Text dimColor>{t('Open a session for this Outcome to ask about the Blueprint.')}</Text>}
-        </Box>
         {hasScreens && !view.isPhone ? <Button key="open-screens" label={t('Open the working screens in your browser')} dimColor onPress={act(P => K.openScreens(P))} /> : null}
         {bp.pictureNote ? <Text dimColor>{bp.pictureNote}</Text> : null}
         <Box key="sections" flexDirection="column">

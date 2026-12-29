@@ -805,10 +805,15 @@ function actionReview(item: Json): string {
         t('- Branch: {0}', text(repository.integrationBranch)),
         t('- Latest commit: {0}', text(repository.integratedHead)),
         t('- Commits from this work: {0}', list(repository.taskCommits).length),
+        ...list(repository.taskCommits).filter(isRecord).map(c => '- ' + text(c.taskId) + ' · ' + text(c.commit)),
         '',
       )
     lines.push(t('**Why there is no pull request**'), text(delivery.prNotApplicableReason), '')
-    lines.push(t('- Tasks covered: {0}', list(delivery.tasks).length), t('- Evidence records: {0}', list(delivery.evidenceReferences).length), t('- Machine: {0}', text(delivery.sourceMachineId)), '')
+    lines.push(t('- Tasks covered: {0}', list(delivery.tasks).length),
+      ...list(delivery.tasks).filter(isRecord).map(task => '- ' + text(task.taskId) + ' · v' + String(task.persistenceVersion)),
+      t('- Evidence records: {0}', list(delivery.evidenceReferences).length),
+      ...list(delivery.evidenceReferences).map(ref => '- ' + text(ref)),
+      t('- Machine: {0}', text(delivery.sourceMachineId)), '')
   }
   const choice = isRecord(item.runtimeChoice) ? item.runtimeChoice : undefined
   if (choice) {
@@ -954,9 +959,9 @@ export const TICKET = /^v1\.[0-9]{13}\.[A-Za-z0-9_-]{43}$/
 export function readPreparation(result: McpResult, metaKey: string, expectedKind: string, asked: Json): string | { confirmUrl: string } {
   const data = payload(result)
   const meta = isRecord(result._meta) ? result._meta : {}
-  const ticket = meta[metaKey] ?? data.ticket
+  const ticket = data.ticket ?? meta[metaKey]
   if (data.kind !== expectedKind || data.prepared !== true) throw new Error(t('Kana did not prepare this decision. Refresh before retrying.'))
-  for (const key of ['action', 'outcomeId', 'targetId', 'expectedState', 'displayedReviewDigest', 'artifactId', 'expectedVersion', 'displayedBlueprintDigest'])
+  for (const key of ['action', 'outcomeId', 'targetId', 'expectedState', 'displayedReviewDigest', 'expectedPolicyVersion', 'acceptedChoice', 'artifactId', 'expectedVersion', 'displayedBlueprintDigest'])
     if (key in asked && data[key] !== asked[key]) throw new Error(t('What Kana prepared differs from what you saw. Refresh before retrying.'))
   if ('confirmation' in data || 'confirmUrl' in data) {
     const link = data.confirmUrl
@@ -966,7 +971,7 @@ export function readPreparation(result: McpResult, metaKey: string, expectedKind
     return { confirmUrl: link }
   }
   if (typeof ticket !== 'string' || !TICKET.test(ticket))
-    throw new Error(t('This Claude Code build does not hand the mod the private preparation receipt, so the decision cannot be sent from here.'))
+    throw new Error(t('Kana could not prepare this approval. Nothing was sent. Refresh the review and try again.'))
   return ticket
 }
 
