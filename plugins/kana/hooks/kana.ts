@@ -289,10 +289,15 @@ export function readSessions(data: Json, conversationId: string, readAt: number)
   const items: KanaSession[] = list(data.sessions)
     .flatMap(raw => {
       if (!isRecord(raw) || !text(raw.id)) return []
+      const target = raw.runtimeSelection
+      const runtime = isRecord(target) && text(target.machineId) && text(target.runtimeType)
+        ? { machineId: text(target.machineId), runtimeType: text(target.runtimeType), model: text(target.model) }
+        : undefined
       const steps = readSessionSteps(raw.sessionSteps) ?? talkSteps(text(raw.sessionType), text(raw.status))
       return [{
         index: Number(raw.sessionIndex) || 0,
         session: {
+          ...(runtime ? { runtime } : {}),
           id: text(raw.id),
           title: text(raw.title) || words(text(raw.sessionType) || 'session'),
           sessionType: text(raw.sessionType) || 'session',

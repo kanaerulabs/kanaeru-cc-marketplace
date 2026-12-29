@@ -5,6 +5,7 @@
 // the person ran.
 
 import type {
+  KanaChoice, KanaComposer, KanaTarget,
   KanaBlueprint,
   KanaChat,
   KanaDelivery,
@@ -91,6 +92,7 @@ export type Port = {
     notice: Cell<string>
     busy: Cell<string>
     capability: Cell<string>
+    composer: Cell<KanaComposer | null>
     workspaceFilter: Cell<string>
     blueprintPage: Cell<number>
     blueprintSection: Cell<number>
@@ -197,6 +199,54 @@ export async function serverName(P: Port): Promise<string> {
   throw new Error(t('Finish account setup in Kana. In /mcp, choose Kanaeru and sign in. Then run /kana setup again.'))
 }
 
+// A request id identifies one draft. A retry of that draft uses the same id.
+export const draftId = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c =>
+  (c === 'x' ? Math.floor(Math.random() * 16) : 8 + Math.floor(Math.random() * 4)).toString(16))
+
+export async function pickTarget(P: Port, title: string, session?: Scope & { kanaSessionId: string; current: KanaTarget }): Promise<void> {
+  await step(P, t('Reading machines'), async () => {
+    const context = await data(P, 'kanaeru_get_workspace_creation_context')
+    const choices: KanaChoice[] = []
+    if (context.kind === 'workspace-creation-context' && context.eligible === true) {
+      for (const item of list(context.targets)) {
+        if (!isRecord(item) || item.available !== true || !text(item.machineId) || !text(item.runtimeType)) continue
+        if (session && item.machineId !== session.current.machineId) continue
+        choices.push({ machineId: text(item.machineId), name: text(item.machineName) || t('Connected machine'),
+          runtimeType: text(item.runtimeType), models: list(item.models).map(text).filter(Boolean) })
+      }
+    }
+    if (session && !(await isCurrent(P, session))) return
+    await P.state.notice.set(() => '')
+    await P.state.composer.set(() => session
+      ? { kind: 'switch', ...session, choices }
+      : { kind: 'new', id: draftId(), title, goal: '', choices })
+  })
+}
+
+export async function createWorkspace(P: Port, draft: Extract<KanaComposer, {kind: 'new'}>): Promise<void> {
+  const target = draft.choice === undefined ? undefined : draft.choices[draft.choice]
+  if (!target || !draft.title.trim() || !draft.goal.trim() || (draft.model && !target.models.includes(draft.model))) return
+  await once(P, 'create-workspace', async () => {
+    const held = await P.state.composer.get()
+    if (held?.kind !== 'new' || held.id !== draft.id || held.title !== draft.title || held.goal !== draft.goal ||
+        held.choice !== draft.choice || held.model !== draft.model) return
+    const created = await step(P, t('Starting Vision'), async () => {
+      const result = await data(P, 'kanaeru_create_workspace', {
+        requestId: draft.id, visionTitle: draft.title.trim(), visionDescription: draft.goal.trim(),
+        initialMessage: draft.goal.trim(), locale: currentLanguage(), machineId: target.machineId,
+        runtime: target.runtimeType, ...(draft.model ? { model: draft.model } : {}),
+      })
+      if (result.kind !== 'workspace-created' || !text(result.conversationId) || !text(result.initialKanaSessionId))
+        throw new Error(t('Check your workspace list before trying again.'))
+      return result
+    })
+    const active = await P.state.composer.get()
+    if (!created || active?.kind !== 'new' || active.id !== draft.id) return
+    await chooseWorkspace(P, { conversationId: text(created.conversationId), title: draft.title.trim(), lastActivityAt: text(created.createdAt) })
+    await chooseSession(P, text(created.initialKanaSessionId))
+  })
+}
+
 export async function setup(P: Port): Promise<string> {
   const signIn = t('Finish account setup in Kana. In /mcp, choose Kanaeru and sign in. Then run /kana setup again.') + '\nhttps://app.kanaeru.ai/login'
   let server: string
@@ -219,7 +269,7 @@ export async function setup(P: Port): Promise<string> {
     return [t('Connected to {0}', server),
       ...(ready ? [...machines].map(([name, runtimes]) => name + ' · ' + [...runtimes].join(', ')) : [t('No runtime is ready. Connect a machine in Kana, then run /kana setup again.')]),
       'https://app.kanaeru.ai/machine-connect',
-      t('Open /kana to choose a workspace. To start one, ask Claude to create a Kana workspace and describe your goal.'),
+      t('Open /kana to choose a workspace or /kana new to start one.'),
     ].join('\n')
   } catch {
     return t('Could not read machines from {0}. Check the connection in /mcp.', server)
@@ -283,6 +333,7 @@ let lastAnswered = { messageId: '', count: 0 }
 
 /** Drops what belonged to the previous workspace or session. */
 async function forget(P: Port, workspace: boolean): Promise<void> {
+  await P.state.composer.set(() => null)
   if (workspace) {
     await P.state.sessions.set(() => null)
     await P.state.delivery.set(() => null)
@@ -430,7 +481,8 @@ export async function chooseWorkspace(P: Port, workspace: KanaWorkspace): Promis
 
 /** Resolve a workspace by its name, as typed after /kana. */
 export async function findWorkspace(P: Port, name: string): Promise<{ chosen?: KanaWorkspace; candidates: KanaWorkspace[] }> {
-  if (!(await P.state.workspaces.get())) await loadWorkspaces(P)
+  // A workspace can appear while the picker is open. Search the current list.
+  await loadWorkspaces(P)
   let list = await P.state.workspaces.get()
   let found = matchWorkspaces(list?.items ?? [], name)
   while (!found.length && list?.hasMore) {
@@ -653,14 +705,24 @@ export async function send(P: Port, message: string): Promise<SendResult> {
   const words = message.trim()
   if (!selection?.kanaSessionId) return refuse(t('Pick a workspace first: /kana <workspace name>.'))
   if (!words) return refuse(t('Nothing to send. Write your message after @kana.'))
+  const composer = await P.state.composer.get()
+  if (composer?.kind === 'new') return refuse(t('Finish or cancel the new workspace first.'))
   const listed = await P.state.sessions.get()
   const target = listed?.conversationId === selection.conversationId ? sendTarget(selection, listed.items) : undefined
   if (target && 'refused' in target) return refuse(target.refused)
+  let change: Json = {}
+  if (composer?.next) {
+    const current = target?.session.runtime
+    if (!inScope(composer, selection) || !current || target?.movedFrom || target?.session.sessionType !== 'vision' ||
+        current.machineId !== composer.current.machineId || current.runtimeType !== composer.current.runtimeType)
+      return refuse(t('The destination changed. Refresh and select a runtime again.'))
+    change = { visionRuntime: composer.next, previousRuntime: current.runtimeType, expectedMachineId: current.machineId }
+  }
   if (target?.movedFrom) await chooseSession(P, target.session.id)
   const base = await claimTurn(P, selection.conversationId, target?.session.id ?? selection.kanaSessionId)
   if (!base) return refuse(t('Kana is still replying. Wait for her reply before sending again.'))
   const sent = await step(P, t('Sending to Kana'), async () =>
-    readDispatch(await data(P, 'kanaeru_send_message', { conversationId: base.conversationId, kanaSessionId: base.kanaSessionId, message: words }), base))
+    readDispatch(await data(P, 'kanaeru_send_message', { conversationId: base.conversationId, kanaSessionId: base.kanaSessionId, message: words, ...change }), base))
   if (!sent || sent.status === 'not_sent') {
     await releaseTurn(P, base)
     if (sent) return refuse(sent.error ?? t('Kana did not take the message.'))
@@ -671,6 +733,10 @@ export async function send(P: Port, message: string): Promise<SendResult> {
     return refuse(t('{0} Your message may not have gone through: check the chat before sending it again.', why))
   }
   await keepTurn(P, base, sent)
+  if (composer?.next && await isCurrent(P, composer)) {
+    await P.state.composer.set(() => null)
+    await loadSessions(P)
+  }
   if (target?.movedFrom) return { isSent: true, text: t('{0} is finished, so this went to {1}. Your message and her reply show there in the Kana pane.', tr(target.movedFrom), tr(target.session.title)), isMoved: true }
   return { isSent: true, text: t('Sent to Kana. Your message and her reply show under the step in the Kana pane.') }
 }

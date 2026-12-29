@@ -100,6 +100,7 @@ const themeAtom = atom({ plugin: 'kana', key: 'theme' } as const, 'default')
 const noticeAtom = atom({ plugin: 'kana', key: 'notice' } as const, '')
 const busyAtom = atom({ plugin: 'kana', key: 'busy' } as const, '')
 const capabilityAtom = atom({ plugin: 'kana', key: 'capability' } as const, '')
+const composerAtom = atom({ plugin: 'kana', key: 'composer' } as const, null, { shape: 'composer-1' })
 const filterAtom = atom({ plugin: 'kana', key: 'workspaceFilter' } as const, '')
 const pageAtom = atom({ plugin: 'kana', key: 'blueprintPage' } as const, 0)
 const sectionAtom = atom({ plugin: 'kana', key: 'blueprintSection' } as const, 0)
@@ -455,7 +456,10 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
     const shown = matchWorkspaces(workspaces?.items ?? [], filter).slice(0, 12)
     top = (
       <Box key="pick-head" flexDirection="column">
-        <Text bold>{t('Pick a workspace')}</Text>
+        <Box flexDirection="row" gap={1}>
+          <Text bold>{t('Pick a workspace')}</Text>
+          <Button key="new-workspace" label={t('New workspace')} onPress={act(P => K.pickTarget(P, ''))} />
+        </Box>
         <els.Input key="filter" label={t('Name')} placeholder={t('Type part of its name')} value={filter} submitLabel={t('find')}
           onInput={value => void act(P => P.state.workspaceFilter.set(() => value))()}
           onSubmit={value => void act(P => P.state.workspaceFilter.set(() => value))()} />
@@ -605,6 +609,79 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
     })
   }
 
+  const composer = await read($, composerAtom)
+  const cancel = act(P => P.state.composer.set(() => null))
+  if (composer?.kind === 'new') {
+    const draft = composer
+    const locked = inFlight.includes('create-workspace')
+    const edit = (patch: Partial<Pick<typeof draft, 'title' | 'goal' | 'choice' | 'model'>>) =>
+      act(P => P.state.composer.set(old => old?.kind === 'new' && !locked ? { ...old, ...patch, id: K.draftId() } : old))
+    const target = draft.choice === undefined ? undefined : draft.choices[draft.choice]
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Box flexDirection="row" justifyContent="space-between">
+          <Text bold>{t('New workspace')}</Text>
+          {!locked && <Button key="cancel-new" label={t('Cancel')} onPress={cancel} />}
+        </Box>
+        <els.Input key="new-title" label={t('Name')} value={draft.title} placeholder={t('Reading Club')} submitLabel={t('save')}
+          onInput={title => void edit({ title })()} onSubmit={title => void edit({ title })()} />
+        <els.Input key="new-goal" label={t('First message')} value={draft.goal} placeholder={t('What would you like to do?')} submitLabel={t('save')}
+          onInput={goal => void edit({ goal })()} onSubmit={goal => void edit({ goal })()} />
+        <Box key="machines" flexDirection="column" overflowY="scroll" gap={1}>
+          {!draft.choices.length && <Text>{t('No runtime is ready. Connect a machine in Kana, then run /kana setup again.')}</Text>}
+          {[...new Set(draft.choices.map(item => item.machineId))].map((id, i) => (
+            <Box key={'machine-' + i} flexDirection="column">
+              <Text bold>{draft.choices.find(item => item.machineId === id)?.name}</Text>
+              <Box flexDirection="row" flexWrap="wrap" gap={1}>
+                {draft.choices.map((item, choice) => item.machineId === id &&
+                  <Button key={'target-' + choice} label={(choice === draft.choice ? '● ' : '') + item.runtimeType}
+                    onPress={edit({ choice, model: undefined })} />)}
+              </Box>
+            </Box>
+          ))}
+          {target && <Box flexDirection="column">
+            <Text bold>{t('Model')}</Text>
+            <Box flexDirection="row" flexWrap="wrap" gap={1}>
+              {['', ...target.models].map((model, i) => <Button key={'model-' + i}
+                label={((draft.model || '') === model ? '● ' : '') + (model || t('Default'))} onPress={edit({ model })} />)}
+            </Box>
+          </Box>}
+        </Box>
+        {notice && <Text color="warning">{notice}</Text>}
+        {target && <Text>{[target.name, target.runtimeType, draft.model].filter(Boolean).join(' · ')}</Text>}
+        {locked ? <Text>{t('Starting Vision')}</Text> : target && draft.title.trim() && draft.goal.trim()
+          ? <Button key="create-workspace" label={t('Create workspace and start Vision')} variant="primary" onPress={act(P => K.createWorkspace(P, draft))} />
+          : <Text dimColor>{t('Enter a name and a first message, then choose a runtime.')}</Text>}
+      </Box>
+    )
+  }
+  const current = session?.runtime
+  const picker = composer && selection && selection.conversationId === composer.conversationId && session?.id === composer.kanaSessionId ? composer : null
+  const targetBar = selection && session && !atHome && (screen === 'steps' || screen === 'review') && current && (
+    <Box flexDirection="column">
+      <Box flexDirection="row" flexWrap="wrap" gap={1}>
+        <Text bold>{'@kana'}</Text>
+        <Text dimColor>{picker?.next ? current.runtimeType + ' → ' + picker.next : [current.runtimeType, current.model].filter(Boolean).join(' · ')}</Text>
+        {session.sessionType === 'vision' && session.status === 'active' && !replying &&
+          <Button key="choose-runtime" label={t('Runtime')} onPress={act(P => K.pickTarget(P, '', {
+            conversationId: selection.conversationId, kanaSessionId: session.id, current,
+          }))} />}
+        {picker && <Button key="cancel-runtime" label={t('Cancel')} onPress={cancel} />}
+      </Box>
+      {picker && !picker.next && <Box flexDirection="column">
+        <Text>{picker.choices[0]?.name || t('No runtime is ready on this machine.')}</Text>
+        <Box flexDirection="row" flexWrap="wrap" gap={1}>
+          {picker.choices.map((item, i) => <Button key={'runtime-' + i}
+            label={(item.runtimeType === current.runtimeType ? '● ' : '') + item.runtimeType}
+            onPress={act(P => P.state.composer.set(old => old?.kind === 'switch' && old.kanaSessionId === picker.kanaSessionId
+              ? item.runtimeType === current.runtimeType ? null : { ...picker, next: item.runtimeType } : old))} />)}
+        </Box>
+        <Text dimColor>{t('To use another machine, start a new workspace with /kana new.')}</Text>
+      </Box>}
+      {picker?.next && <Text color="warning">{t('Send @kana followed by your message to switch to the default model for {0}.', picker.next)}</Text>}
+    </Box>
+  )
+
   // Drawing noted what has no translation yet: fetch it once this is on screen.
   if (hasWanted()) translate?.()
   return (
@@ -614,6 +691,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       <Box key="body" overflowY="scroll" flexDirection="column" gap={1}>
         {body as never}
       </Box>
+      {targetBar}
     </Box>
   )
 }
@@ -681,6 +759,7 @@ export const register: Register = (on, options) => {
         notice: { get: () => read($, noticeAtom), set: change => update($, noticeAtom, change) },
         busy: { get: () => read($, busyAtom), set: change => update($, busyAtom, change) },
         capability: { get: () => read($, capabilityAtom), set: change => update($, capabilityAtom, change) },
+        composer: { get: () => read($, composerAtom), set: change => update($, composerAtom, change) },
         workspaceFilter: { get: () => read($, filterAtom), set: change => update($, filterAtom, change) },
         blueprintPage: { get: () => read($, pageAtom), set: change => update($, pageAtom, change) },
         blueprintSection: { get: () => read($, sectionAtom), set: change => update($, sectionAtom, change) },
@@ -800,6 +879,12 @@ export const register: Register = (on, options) => {
     if (/^link$/i.test(name))
       return { text: t("Open this in Claude chat, where Kana's card can show and approve everything: {0}", claudeChatLink(await read($, selectionAtom))) }
     const placed = await $.ui.open(paneFor(await $.session.surfaces()))
+    const create = /^new(?:\s+(.+))?$/i.exec(name)
+    if (create) {
+      await K.pickTarget(P, create[1] ?? '')
+      return { text: t('Choose a machine and runtime in the Kana pane. Review the goal before starting Vision.') }
+    }
+    await P.state.composer.set(() => null)
     if (name) {
       const found = await K.findWorkspace(P, name)
       if (!found.chosen) {
@@ -836,8 +921,17 @@ export const register: Register = (on, options) => {
     const P = port
     if (!P) return { drop: t('Kana is still starting. Send it again in a moment.') }
     const sent = await K.send(P, addressed[1] ?? "")
+    // A dropped prompt is restored by the terminal after this hook returns.
+    // Only clear our own delivered message. The user may already be typing.
+    if (sent.isSent && e.origin.kind === 'composer' && !e.attachments?.length) {
+      const submitted = e.text
+      P.after(100, () => void (async () => {
+        if ((await $.prompt.read()).text === submitted) await $.prompt.fill({ text: '', mode: 'replace' })
+      })().catch(() => undefined))
+    }
     return { drop: sent.isSent && !sent.isMoved ? t('Sent to Kana, not to Claude.') : sent.text }
-  })
+  }).catch(($, e, next) => next.called || !/^@kana\b/i.test(e.text.trim()) || !PERSON_ORIGINS.includes(e.origin.kind)
+    ? next(e) : { drop: t('Check the Kana pane before trying again.') })
 
   // ── The model never reaches the app-only decision tools ─────────────────
 

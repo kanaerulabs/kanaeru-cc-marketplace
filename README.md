@@ -14,8 +14,10 @@ claude plugin install kana@kanaeru-cc-marketplace
 ```
 
 4. Start a new interactive Claude Code session. In Orca, use a terminal tab. Run `/mcp`, select the Kanaeru connection and sign in through your browser. The plugin includes the public MCP URL, `https://api.kanaeru.ai/mcp/client`. Keep tokens out of chat.
-5. Run `/kana setup` to see the connected server and available machines. Open `/kana` and choose a workspace. For a new workspace, ask Claude to create one in Kana. Give it a title, your goal and the runtime you want. Creation starts a Vision session.
-6. Run `/kana Reading Club` with your workspace name. Select **Vision** to see Kana’s first question. Use the choices in the pane or type `@kana` followed by your message.
+5. Run `/kana setup` to see the connected server and available machines. Open `/kana` and choose a workspace. Run `/kana new Reading Club` to start a workspace. Enter your first message. Choose a machine, runtime and model, then press **Create workspace and start Vision**.
+6. Run `/kana Reading Club` with your workspace name. Select **Vision** to see Kana’s first question. Use the choices in the pane or type `@kana` followed by your message at the Claude Code prompt. The pane shows your message and Kana’s reply on the right.
+
+**Runtime** shows the available runtimes on the current machine for an active Vision session. Select one and send your next `@kana` message to switch. The new runtime uses its default model. **Cancel** clears a pending switch. Choose a different machine when starting a new workspace.
 
 Use a recent Claude Code version with mod support. Tested with Claude Code 2.1.358 on macOS. Fullscreen terminal layout docks the pane beside the chat. The main screen layout shows the pane inline. Close an Orca sidebar for more room.
 
