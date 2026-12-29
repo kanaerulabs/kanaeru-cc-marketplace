@@ -9,7 +9,7 @@
 const JA = {
   'Refresh the review before approving.': '承認前にレビューを更新してください。',
   'Get a new link': 'リンクを再発行',
-  'Nothing was approved. Review this in Kana, then refresh.': 'まだ承認されていません。Kana で確認してから更新してください。',
+  'This session is missing an approval tool.\n1. Start a new Claude Code session.\n2. Reopen the same workspace with /kana.\n3. Check the decision status. Retry only if it is still pending.\nIf the tool is still missing, contact your administrator.': 'このセッションでは承認ツールが見つかりません。\n1. Claude Code で新しいセッションを開始してください。\n2. /kana で同じワークスペースを開き直してください。\n3. 承認状況を確認し、承認待ちの場合のみ再試行してください。\nそれでもツールが見つからない場合は、管理者にお問い合わせください。',
   'Review in Kana': 'Kana で確認',
   'Review this in Kana with the same account. Then refresh this pane.': '同じアカウントで Kana を開いて確認し、このペインを更新してください。',
   'Open this workspace in Kana to review. Then run /kana refresh.': 'Kana でこのワークスペースを開いて確認し、/kana refresh を実行してください。',
@@ -339,7 +339,7 @@ const JA = {
   '**Not yet possible:** {0}': '**まだ実行できません:** {0}',
   'Those decisions belong to another reply.': 'その決定事項は別の返信のものです。',
   'Approve': '承認',
-  '{0} does not give this session {1}. Update that Kana server, then choose it in /mcp and press Re-authenticate (or start a new session).': '{0}はこのセッションに{1}を提供していません。そのKanaサーバーを更新し、/mcp で選んで「Re-authenticate」を押してください（または新しいセッションを開始してください）。',
+  'This session cannot use {1} on {0}. Check the connection in /mcp or start a new Claude Code session.': 'このセッションでは {0} の {1} を利用できません。/mcp で接続を確認するか、Claude Code で新しいセッションを開始してください。',
   'Kana did not prepare this decision. Refresh before retrying.': 'Kanaがこの決定を準備しませんでした。更新してから、もう一度お試しください。',
   'What Kana prepared differs from what you saw. Refresh before retrying.': 'Kanaが準備した内容が、表示されていた内容と異なります。更新してから、もう一度お試しください。',
   'Kana could not prepare this approval. Nothing was sent. Refresh the review and try again.': '承認の準備ができませんでした。送信はしていません。レビューを更新して再試行してください。',

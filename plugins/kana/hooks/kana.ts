@@ -925,9 +925,8 @@ export function humanActionArgs(source: { conversationId: string; kanaSessionId:
 
 /**
  * Claude Code's answer when a server is not connected in this session, or was
- * connected before Kana served the tool (its tool list is fetched once, at
- * connect). A mod cannot re-dial it (`$.mcp.connect` never does), so the
- * person reconnects it in /mcp.
+ * connected before Kana served the tool. A fresh Claude Code session
+ * requests the current tool list. Refreshing a Kana review does not.
  */
 const NOT_CONNECTED = /no connected MCP tool "([^"]+)" on a server named "([^"]+)"/
 
@@ -943,8 +942,9 @@ export function explainFailure(message: string): string {
   const missing = NOT_CONNECTED.exec(message)
   if (!missing) return message
   const [, tool, server] = missing
-  if (missingPreparation(message)) return t('Nothing was approved. Review this in Kana, then refresh.')
-  return t('{0} does not give this session {1}. Update that Kana server, then choose it in /mcp and press Re-authenticate (or start a new session).', server, tool)
+  if (missingPreparation(message) || tool === 'kanaeru_submit_human_action' || tool === 'kanaeru_approve_blueprint')
+    return t('This session is missing an approval tool.\n1. Start a new Claude Code session.\n2. Reopen the same workspace with /kana.\n3. Check the decision status. Retry only if it is still pending.\nIf the tool is still missing, contact your administrator.')
+  return t('This session cannot use {1} on {0}. Check the connection in /mcp or start a new Claude Code session.', server, tool)
 }
 
 /** The private preparation receipt's form (client-action-ticket.ts). */
