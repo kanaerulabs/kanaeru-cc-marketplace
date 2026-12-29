@@ -1,6 +1,6 @@
 {
   "name": "kana",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Open Kana workspaces beside Claude Code. Follow sessions, answer questions, review Blueprints and confirm decisions in your browser.",
   "author": {
     "name": "Kanaeru Labs"
@@ -19,7 +19,7 @@
       "default": "auto"
     }
   },
-  "homepage": "https://www.kanaeru.ai",
+  "homepage": "https://docs.kanaeru.ai",
   "repository": "https://github.com/kanaerulabs/kanaeru-cc-marketplace",
   "license": "SEE LICENSE IN LICENSE",
   "keywords": [

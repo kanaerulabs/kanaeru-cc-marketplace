@@ -73,7 +73,7 @@ import {
   isHumanOnlyToolName,
   isQuestionAnswered,
   messagePreview,
-  questionSource,
+  questionSource, latestReply,
   matchWorkspaces,
   pages,
   PHASES,
@@ -102,6 +102,8 @@ const busyAtom = atom({ plugin: 'kana', key: 'busy' } as const, '')
 const capabilityAtom = atom({ plugin: 'kana', key: 'capability' } as const, '')
 const sourcesAtom = atom({ plugin: 'kana', key: 'sources' } as const, null, { shape: 'sources-1' })
 const composerAtom = atom({ plugin: 'kana', key: 'composer' } as const, null, { shape: 'composer-2' })
+const draftsAtom = atom({ plugin: 'kana', key: 'drafts' } as const, {} as Record<string, string>)
+const seenAtom = atom({ plugin: 'kana', key: 'seen' } as const, {} as Record<string, string>)
 const filterAtom = atom({ plugin: 'kana', key: 'workspaceFilter' } as const, '')
 const pageAtom = atom({ plugin: 'kana', key: 'blueprintPage' } as const, 0)
 const sectionAtom = atom({ plugin: 'kana', key: 'blueprintSection' } as const, 0)
@@ -244,8 +246,8 @@ function firstVisionHint({ Text }: Els, session: KanaSession | undefined | null,
   return <Text key="first-vision">{t('Start with your goal here. Use Refinement anytime to change the roadmap.')}</Text>
 }
 
-function sourcesView(els: Els, menu: SourceMenu, busy: string, notice: string, destination: string) {
-  const { Box, Text, Button, Input } = els
+function sourcesView(els: Els, menu: SourceMenu, busy: string, notice: string, destination: string, web: string) {
+  const { Box, Text, Button, Input, Link } = els
   const { selected, candidate } = menu
   const back = act(P => P.state.sources.set(old => old?.id !== menu.id ? old :
     { ...old, id: K.draftId(), selected: candidate ? selected : undefined, candidate: undefined }))
@@ -255,13 +257,19 @@ function sourcesView(els: Els, menu: SourceMenu, busy: string, notice: string, d
         <Text bold>{t('Sources')} · {destination}</Text>
         <Button key="close-sources" label={t('Close')} onPress={act(P => P.state.sources.set(() => null))} />
       </Box>
+      <Box flexDirection="row" flexWrap="wrap" gap={1}>
+        {web && <Link key="connections" label={t('Manage connections')} href={web + '/chat/settings' + (menu.session ? '?conversationId=' + encodeURIComponent(menu.session.conversationId) : '')} />}
+        {!busy && <Button key="reload-sources" label={t('Check sources')} onPress={act(P => K.openSources(P, menu.session))} />}
+        {selected && !candidate && !busy && <Button key="retry-search" label={t('Retry search')} onPress={act(P => K.browseSources(P, menu, selected, menu.query))} />}
+      </Box>
       {selected && <Button key="sources-back" label={'‹ ' + selected.label} onPress={back} />}
       {busy && <Text>{busy}</Text>}
       {notice && <Text color="warning">{notice}</Text>}
       <Box flexDirection="column" overflowY="scroll" gap={1}>
         {!selected ? (
           <Box flexDirection="column">
-            {menu.existing.map((title, i) => <Text key={'attached-' + i}>✓ {title}</Text>)}
+            {menu.unavailable?.map((status, i) => <Text color="warning" key={'unavailable-' + i}>{status}</Text>)}
+            {menu.existing.map((title, i) => <Text key={'attached-' + i}>· {title}</Text>)}
             {!menu.choices.length && <Text>{t('Connect a service in Kana to add sources.')}</Text>}
             {menu.choices.map((choice, i) => <Button key={'provider-' + i} label={choice.label}
               onPress={act(P => K.browseSources(P, menu, choice, ''))} />)}
@@ -302,8 +310,10 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   // A phone app that draws no fields gets an empty box for an Input, so a
   // phone also shows the command that does the same.
   const isPhone = surface === 'mobile'
+  const server = await read($, serverAtom)
+  const web = K.webOrigin(server)
   const screen = await read($, screenAtom)
-  const selection = await read($, selectionAtom)
+  const selection = screen === 'workspaces' || screen === 'home' ? null : await read($, selectionAtom)
   const busy = await read($, busyAtom)
   const notice = await read($, noticeAtom)
   // Anything held for another workspace or session than the one in view is
@@ -557,6 +567,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
             <Text bold>{t('Pick a workspace')}</Text>
             <Button key="new-workspace" label={t('New workspace')} onPress={act(P => K.pickTarget(P, ''))} />
           </Box>
+          {Boolean(workspaces?.items.length) && <Button key="inbox" label={t('Inbox')} onPress={act(K.loadInbox)} />}
           <els.Input key="filter" label={t('Name')} placeholder={t('Type part of its name')} value={filter} submitLabel={t('find')}
             onInput={value => void act(P => P.state.workspaceFilter.set(() => value))()}
             onSubmit={value => void act(P => P.state.workspaceFilter.set(() => value))()} />
@@ -568,12 +579,23 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           {!busy && !workspaces?.items.length && <Box flexDirection="column" gap={1}>
             <Text dimColor>{t('New to Kana? Run /kana setup to check sign-in and machines.')}</Text>
             <Box flexDirection="row" flexWrap="wrap" gap={1}>
-              <Link key="kana-sign-in" href="https://app.kanaeru.ai/login" label={t('Sign in to Kana')} />
-              <Link key="kana-connect" href="https://app.kanaeru.ai/machine-connect" label={t('Connect a machine')} />
+              {web && <Link key="kana-sign-in" href={web + '/login'} label={t('Sign in to Kana')} />}
+              {web && <Link key="kana-connect" href={web + '/machine-connect'} label={t('Connect a machine')} />}
             </Box>
             {guidePanel(els)}
           </Box>}
           {!workspaces && !busy && <Button key="load-workspaces" label={t('Show my workspaces')} variant="primary" onPress={act(P => K.loadWorkspaces(P))} />}
+          {workspaces?.inbox && <Box flexDirection="column" borderStyle="round">
+            <Text bold>{t('{0} pending · {1} workspaces checked', workspaces.inbox.cards.length, workspaces.inbox.checked)}</Text>
+            {workspaces.inbox.cards.slice(0, workspaces.inbox.shown).map((card, index) => (
+              <Button plain key={'inbox-' + index} onPress={act(P => K.openInboxCard(P, card, workspaces.token))}>
+                <Text bold>{workspaces.items.find(item => item.conversationId === card.conversationId)?.title} · {tr(card.session)}</Text> {card.question}
+              </Button>
+            ))}
+            {workspaces.inbox.shown < workspaces.inbox.cards.length && <Button key="more-inbox" label={t('Show more questions')}
+              onPress={act(P => P.state.workspaces.set(old => old?.inbox ? { ...old, inbox: { ...old.inbox, shown: old.inbox.shown + 4 } } : old))} />}
+            {workspaces.inbox.more && <Text dimColor>{t('Load more workspaces to check the rest.')}</Text>}
+          </Box>}
           {shown.map(item => (
             <Button key={`ws-${item.conversationId}`} plain onPress={act(P => K.chooseWorkspace(P, item))}>
               {item.conversationId === selection?.conversationId ? '● ' : '○ '}{say(item.title)} <Text dimColor>{item.lastActivityAt.slice(0, 10)}</Text>
@@ -601,6 +623,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       }
       top = (
         <Box key="home-head" flexDirection="row" flexWrap="wrap" justifyContent="flex-end" gap={1}>
+          {web && <Link key="workspace-web" label={t('Open roadmap in Kana')} href={web + '/chat/' + encodeURIComponent(selection.conversationId)} />}
           <Button key="switch-workspace" label={t('Change workspace')} dimColor onPress={go('workspaces', K.loadWorkspaces)} />
         </Box>
       )
@@ -724,7 +747,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       return null
     }
     const title = destination()
-    if (title) return sourcesView(els, sources, busy, notice, title)
+    if (title) return sourcesView(els, sources, busy, notice, title, web)
   }
   const cancel = act(P => P.state.composer.set(old => old?.kind === 'new' && old.submittedLocale ? old : null))
   const newWorkspace = (draft: Extract<typeof composer, { kind: 'new' }>) => {
@@ -744,7 +767,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         </Box>}
       </Box>
     )
-    const edit = (patch: Partial<Pick<typeof draft, 'title' | 'goal' | 'choice' | 'model' | 'sources'>>) =>
+    const edit = (patch: Partial<Pick<typeof draft, 'title' | 'goal' | 'choice' | 'model' | 'sources' | 'reselect' | 'titleKey' | 'goalKey'>>) =>
       act(P => P.state.composer.set(old => old?.kind === 'new' && !old.submittedLocale && !locked ? { ...old, ...patch, id: K.draftId() } : old))
     const target = draft.choice === undefined ? undefined : draft.choices[draft.choice]
     return (
@@ -755,10 +778,10 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         </Box>
         <Box key="workspace-form" flexDirection="column" overflowY="scroll" gap={1}>
           {guidePanel(els)}
-          <els.Input key="new-title" label={t('Vision title')} value={draft.title} placeholder={t('Reading Club')} submitLabel={t('save')}
-            onInput={title => void edit({ title })()} onSubmit={title => void edit({ title })()} />
-          <els.Input key="new-goal" rows={3} label={t('Vision description')} value={draft.goal} placeholder={t('What would you like to do?')} submitLabel={t('save')}
-            onInput={goal => void edit({ goal })()} onSubmit={goal => void edit({ goal })()} />
+          <els.Input key={draft.titleKey ?? 'new-title'} label={t('Vision title')} value={draft.title} placeholder={t('Reading Club')} submitLabel={t('save')}
+            onInput={title => void edit({ title })()} onSubmit={title => void edit({ title, titleKey: 'new-title-' + K.draftId() })()} />
+          <els.Input key={draft.goalKey ?? 'new-goal'} rows={3} label={t('Vision description')} value={draft.goal} placeholder={t('What would you like to do?')} submitLabel={t('save')}
+            onInput={goal => void edit({ goal })()} onSubmit={goal => void edit({ goal, goalKey: 'new-goal-' + K.draftId() })()} />
           <Text dimColor>{t('Kana starts the conversation with this description.')}</Text>
           <Box flexDirection="row" flexWrap="wrap" gap={1}>
             {!locked && draft.sources.length < 30 && <Button key="add-context" label={'+ ' + t('Sources')} onPress={act(P => K.openSources(P))} />}
@@ -767,18 +790,20 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           </Box>
           <Box key="machines" flexDirection="column" gap={1}>
             {draft.choices.length > 0 && <Button key="auto-target" label={(target ? '' : '● ') + t('Automatic agent selection')}
-              onPress={edit({ choice: undefined, model: undefined })} />}
-            {!draft.choices.length && <Box flexDirection="column">
-              <Text>{t('No runtime is ready. Connect a machine in Kana, then run /kana setup again.')}</Text>
-              <Link key="connect-machine" href="https://app.kanaeru.ai/machine-connect" label={t('Connect a machine')} />
-            </Box>}
+              onPress={edit({ choice: undefined, model: undefined, reselect: false })} />}
+            {!draft.choices.length && <Text>{t('No runtime is ready. Connect a machine in Kana, then run /kana setup again.')}</Text>}
+            <Box flexDirection="row" flexWrap="wrap" gap={1}>
+              {!locked && !busy && <Button key="recheck" label={t('Recheck machines')} onPress={act(P => K.recheck(P, draft))} />}
+              {web && <Link key="connect-machine" href={web + '/machine-connect'} label={t('Wake or connect')} />}
+            </Box>
+            {draft.unavailable?.map((line, index) => <Text key={'offline-' + index} dimColor>{line}</Text>)}
             {[...new Set(draft.choices.map(item => item.machineId))].map((id, i) => (
               <Box key={'machine-' + i} flexDirection="column">
                 <Text bold>{draft.choices.find(item => item.machineId === id)?.name}</Text>
                 <Box flexDirection="row" flexWrap="wrap" gap={1}>
                   {draft.choices.map((item, choice) => item.machineId === id &&
                     <Button key={'target-' + choice} label={(choice === draft.choice ? '● ' : '') + item.runtimeType}
-                      onPress={edit({ choice, model: undefined })} />)}
+                      onPress={edit({ choice, model: undefined, reselect: false })} />)}
                 </Box>
               </Box>
             ))}
@@ -793,21 +818,33 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         </Box>
         {notice && <Text color="warning">{notice}</Text>}
         {target && <Text>{[target.name, target.runtimeType, draft.model].filter(Boolean).join(' · ')}</Text>}
-        {locked ? <Text>{t('Starting Vision')}</Text> : K.canCreate(draft)
+        {locked ? <Text>{t('Starting Vision')}</Text> : draft.reselect
+          ? <Text color="warning">{t('Your selection is unavailable. Choose an agent again.')}</Text> : K.canCreate(draft)
           ? <Button key="create-workspace" label={t('Create workspace and start Vision')} variant="primary" onPress={act(P => K.createWorkspace(P, draft))} />
           : <Text dimColor>{t('Enter a Vision title (up to 500 characters) and description (up to 20,000).')}</Text>}
       </Box>
     )
   }
   if (composer?.kind === 'new') return newWorkspace(composer)
+  const drafts = await read($, draftsAtom)
+  const seen = await read($, seenAtom)
   const runtimeControls = () => {
     const current = session?.runtime
+    const thread = K.sessionKey(server, selection?.conversationId ?? '', session?.id ?? '')
+    const newest = latestReply(chat)
+    const unread = newest && seen[thread] !== undefined && seen[thread] !== newest.id
+    const jump = act(async P => {
+      if (newest) await P.state.seen.set(old => ({ ...old, [thread]: newest.id }))
+      scrollTo('end')
+    })
     const picker = composer && selection && selection.conversationId === composer.conversationId && session?.id === composer.kanaSessionId ? composer : null
     const targetBar = selection && session && !atHome && (screen === 'steps' || screen === 'review') && current && (
       <Box flexDirection="column">
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
-          <Text bold>{'Kana'}</Text>
+          <Text bold>{tr(session.sessionType)}</Text>
           <Text dimColor>{picker?.next ? current.runtimeType + ' → ' + picker.next : [current.runtimeType, current.model].filter(Boolean).join(' · ')}</Text>
+          {current.effort && <Text dimColor>{t('Effort {0}', current.effort)}</Text>}
+          {current.contextPercent !== undefined && <Text dimColor>{t('Context {0}%', current.contextPercent)}</Text>}
           {session.sessionType === 'vision' && session.status === 'active' && !replying &&
             <Button key="choose-runtime" label={t('Runtime')} onPress={act(P => K.pickTarget(P, '', {
               conversationId: selection.conversationId, kanaSessionId: session.id, current,
@@ -825,12 +862,21 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
               onPress={act(P => P.state.composer.set(old => old?.kind === 'switch' && old.kanaSessionId === picker.kanaSessionId
                 ? item.runtimeType === current.runtimeType ? null : { ...picker, next: item.runtimeType } : old))} />)}
           </Box>
+          {!busy && <Button key="check-runtime" label={t('Recheck machines')} onPress={act(P => K.recheck(P, picker))} />}
+          {picker.unavailable?.map((line, index) => <Text key={'offline-' + index} dimColor>{line}</Text>)}
+          {web && <Link key="wake" href={web + '/machine-connect'} label={t('Wake or connect')} />}
           <Text dimColor>{t('To use another machine, start a new workspace with /kana new.')}</Text>
         </Box>}
-        {!isPhone && !replying && <els.Input key={'kana-message-' + session.id} label="@kana" placeholder={t('Message Kana directly')} submitLabel={t('send')}
-          onSubmit={message => void act(P => K.send(P, message.replace(/^@kana\b[:,]?\s*/i, ''), {
+        <Box flexDirection="row" flexWrap="wrap" gap={1}>
+          {newest && <Button key="latest" label={unread ? t('New reply ↓') : t('Latest')} variant={unread ? 'primary' : undefined} onPress={jump} />}
+          {web && <Button key="files-toggle" label={t('Files')} onPress={toggleExpanded('files-' + thread)} />}
+        </Box>
+        {web && expanded.includes('files-' + thread) && <Link key="files" label={t('Attach files in Kana')} href={web + '/chat/' + encodeURIComponent(selection.conversationId) + '?sessionId=' + encodeURIComponent(session.id)} />}
+        {!isPhone && !replying && <els.Input key={'kana-message-' + session.id + (drafts['retry-' + thread] ?? '')} label="@kana" value={drafts[thread] ?? ''} placeholder={t('Message Kana directly')} submitLabel={t('send')}
+          onInput={value => void act(P => P.state.drafts.set(old => ({ ...old, [thread]: value })))()}
+          onSubmit={message => void act(P => K.sendDraft(P, {
             conversationId: selection.conversationId, kanaSessionId: session.id,
-          }))()} />}
+          }, thread, message))()} />}
         {picker?.next && <Text color="warning">{t('Send @kana followed by your message to switch to the default model for {0}.', picker.next)}</Text>}
       </Box>
     )
@@ -875,8 +921,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'kana',
-      description: t('Open Kana: /kana [workspace] · /kana setup · /kana guide · /kana theme · /kana decide [n] · /kana refresh · /kana link'),
-      argumentHint: t('[workspace] | setup | guide | theme [name] | decide [n] | refresh | link'),
+      description: t('Open Kana: /kana [workspace] · /kana inbox · /kana setup · /kana guide · /kana theme · /kana decide [n] · /kana refresh · /kana link'),
+      argumentHint: t('[workspace] | inbox | setup | guide | theme [name] | decide [n] | refresh | link'),
     })
     icon = await $.fs.read(`${$.plugin.root}/.claude-plugin/icon.png`, { as: 'bytes' })
       .then(file => file.base64).catch(() => undefined)
@@ -920,6 +966,8 @@ export const register: Register = (on, options) => {
         capability: { get: () => read($, capabilityAtom), set: change => update($, capabilityAtom, change) },
         sources: { get: () => read($, sourcesAtom), set: change => update($, sourcesAtom, change) },
         composer: { get: () => read($, composerAtom), set: change => update($, composerAtom, change) },
+        drafts: { get: () => read($, draftsAtom), set: change => update($, draftsAtom, change) },
+        seen: { get: () => read($, seenAtom), set: change => update($, seenAtom, change) },
         workspaceFilter: { get: () => read($, filterAtom), set: change => update($, filterAtom, change) },
         blueprintPage: { get: () => read($, pageAtom), set: change => update($, pageAtom, change) },
         blueprintSection: { get: () => read($, sectionAtom), set: change => update($, sectionAtom, change) },
@@ -1012,7 +1060,7 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // ── The one command: /kana [workspace] | setup | guide | theme [name] | decide [n] | refresh | link ────
+  // ── The one command: /kana [workspace] | inbox | setup | guide | theme [name] | decide [n] | refresh | link ────
   // Five commands (kana, kana-refresh, kana-decide, kana-link, kana-board)
   // crowded the slash menu; one command with a word after it says the same.
 
@@ -1056,6 +1104,14 @@ export const register: Register = (on, options) => {
     }
     await P.state.sources.set(() => null)
     await P.state.composer.set(() => null)
+    if (/^inbox$/i.test(name)) {
+      await K.show(P, 'workspaces')
+      await update($, filterAtom, () => '')
+      await P.state.workspaces.set(() => null)
+      await K.loadWorkspaces(P)
+      await K.loadInbox(P)
+      return { text: t('Inbox'), isTextDisplayOnly: true }
+    }
     if (name) {
       const found = await K.findWorkspace(P, name)
       if (!found.chosen) {

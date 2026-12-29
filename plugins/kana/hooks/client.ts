@@ -5,7 +5,7 @@
 // the person ran.
 
 import type {
-  SourceItem, SourceMenu, SourceKind,
+  InboxCard, SourceItem, SourceMenu, SourceKind,
   KanaChoice, KanaComposer, KanaTarget,
   KanaBlueprint,
   KanaChat,
@@ -95,6 +95,8 @@ export type Port = {
     capability: Cell<string>
     sources: Cell<SourceMenu | null>
     composer: Cell<KanaComposer | null>
+    drafts: Cell<Record<string, string>>
+    seen: Cell<Record<string, string>>
     workspaceFilter: Cell<string>
     blueprintPage: Cell<number>
     blueprintSection: Cell<number>
@@ -205,6 +207,12 @@ export async function serverName(P: Port): Promise<string> {
 export const draftId = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c =>
   (c === 'x' ? Math.floor(Math.random() * 16) : 8 + Math.floor(Math.random() * 4)).toString(16))
 
+export function webOrigin(server: string): string {
+  const name = configuredServer && configuredServer !== 'auto' ? configuredServer : server
+  if (/^kana[-_]stg$|^kana[-_]staging$/i.test(name)) return 'https://stg.kanaeru.ai'
+  return !name || name === 'kanaeru' || name === 'plugin:kana:kanaeru' || name === 'plugin_kana_kanaeru' ? 'https://app.kanaeru.ai' : ''
+}
+
 type SessionRef = { conversationId: string; kanaSessionId: string }
 
 function sourceKinds(context: Json): SourceKind[] {
@@ -239,11 +247,15 @@ export async function openSources(P: Port, session?: SessionRef): Promise<void> 
     if (session) {
       const held = await data(P, 'kanaeru_list_context_sources', { kanaSessionId: session.kanaSessionId })
       if (held.kanaSessionId !== session.kanaSessionId || !(await isCurrent(P, session))) return
-      existing = list(held.sources).filter(isRecord).map(item => text(item.title) || text(item.url))
+      existing = list(held.sources).filter(isRecord).map(item =>
+        [text(item.title) || text(item.url), text(item.status), text(item.lastSyncedAt)].filter(Boolean).join(' · '))
     }
     const form = await P.state.composer.get()
     if (!session && (form?.kind !== 'new' || draft?.kind !== 'new' || form.submittedLocale || form.id !== draft.id)) return
-    await P.state.sources.set(() => ({ id, session, draft: !session && form?.kind === 'new' ? form.id : undefined,
+    const accounts = isRecord(context.contextSources) ? list(context.contextSources.connectors) : []
+    const unavailable = accounts.filter(isRecord).filter(item => item.status !== 'connected')
+      .map(item => [text(item.name) || text(item.type), text(item.status)].filter(Boolean).join(' · '))
+    await P.state.sources.set(() => ({ id, unavailable, session, draft: !session && form?.kind === 'new' ? form.id : undefined,
       choices: sourceKinds(context), existing, items: [], query: '' }))
   })
 }
@@ -320,32 +332,66 @@ export async function addSource(P: Port, menu: SourceMenu): Promise<void> {
   })
 }
 
+export function machineChoices(context: Json, machineId?: string) {
+  const unavailable: string[] = []
+  const choices: KanaChoice[] = []
+  if (context.kind === 'workspace-creation-context') {
+    for (const item of list(context.targets)) {
+      if (!isRecord(item) || !text(item.machineId) || !text(item.runtimeType)) continue
+      if (machineId && item.machineId !== machineId) continue
+      if (item.available !== true || context.eligible !== true) {
+        unavailable.push([text(item.machineName), text(item.runtimeType), t('Unavailable')].filter(Boolean).join(' · '))
+        continue
+      }
+      const blocked = new Set(list(item.modelAvailability).filter(isRecord).filter(m => m.available === false).map(m => text(m.selector)))
+      choices.push({ machineId: text(item.machineId), name: text(item.machineName) || t('Connected machine'),
+        runtimeType: text(item.runtimeType), models: list(item.models).map(text).filter(name => name && !blocked.has(name)) })
+    }
+  }
+  if (context.reason === 'identity-link-required') unavailable.push(t('Finish account setup in Kana.'))
+  return { choices, unavailable }
+}
+
+export function refreshChoices(old: KanaComposer, context: Json): KanaComposer {
+  const update = machineChoices(context, old.kind === 'switch' ? old.current.machineId : undefined)
+  if (old.kind === 'switch') return { ...old, ...update, next: undefined }
+  if (old.submittedLocale) return old
+  if (old.choice === undefined) return { ...old, ...update }
+  const previous = old.choices[old.choice]
+  const choice = update.choices.findIndex(item => item.machineId === previous?.machineId && item.runtimeType === previous.runtimeType)
+  const reselect = choice < 0 || !!(old.model && !update.choices[choice]?.models.includes(old.model))
+  return { ...old, ...update, reselect, ...(reselect ? { choice: undefined, model: undefined } : { choice }) }
+}
+
+export async function recheck(P: Port, draft: KanaComposer): Promise<void> {
+  await step(P, t('Reading machines'), async () => {
+    const context = await data(P, 'kanaeru_get_workspace_creation_context')
+    await P.state.composer.set(old => {
+      if (!old || old.kind !== draft.kind) return old
+      if (old.kind === 'new' && draft.kind === 'new' && old.id === draft.id && !old.submittedLocale) return { ...refreshChoices(old, context), id: draftId() }
+      if (old.kind === 'switch' && draft.kind === 'switch' && inScope(draft, old) && !old.next) return refreshChoices(old, context)
+      return old
+    })
+  })
+}
+
 export async function pickTarget(P: Port, title: string, session?: Scope & { kanaSessionId: string; current: KanaTarget }): Promise<void> {
   await P.state.sources.set(() => null)
   await step(P, t('Reading machines'), async () => {
     const context = await data(P, 'kanaeru_get_workspace_creation_context')
-    const choices: KanaChoice[] = []
-    if (context.kind === 'workspace-creation-context' && context.eligible === true) {
-      for (const item of list(context.targets)) {
-        if (!isRecord(item) || item.available !== true || !text(item.machineId) || !text(item.runtimeType)) continue
-        if (session && item.machineId !== session.current.machineId) continue
-        const blocked = new Set(list(item.modelAvailability).filter(isRecord).filter(m => m.available === false).map(m => text(m.selector)))
-        choices.push({ machineId: text(item.machineId), name: text(item.machineName) || t('Connected machine'),
-          runtimeType: text(item.runtimeType), models: list(item.models).map(text).filter(name => name && !blocked.has(name)) })
-      }
-    }
+    const { choices, unavailable } = machineChoices(context, session?.current.machineId)
     if (session && !(await isCurrent(P, session))) return
     await P.state.notice.set(() => '')
     await P.state.composer.set(() => session
-      ? { kind: 'switch', ...session, choices }
-      : { kind: 'new', sources: [], id: draftId(), title, goal: '', choices })
+      ? { kind: 'switch', ...session, choices, unavailable }
+      : { kind: 'new', sources: [], id: draftId(), title, goal: '', choices, unavailable })
   })
 }
 
 export function canCreate(draft: Extract<KanaComposer, { kind: 'new' }>): boolean {
   const title = draft.title.trim()
   const description = draft.goal.trim()
-  return !!title && title.length <= 500 && !!description && description.length <= 20000 && draft.choices.length > 0
+  return !draft.reselect && !!title && title.length <= 500 && !!description && description.length <= 20000 && draft.choices.length > 0
 }
 
 export async function createWorkspace(P: Port, draft: Extract<KanaComposer, {kind: 'new'}>): Promise<void> {
@@ -375,7 +421,7 @@ export async function createWorkspace(P: Port, draft: Extract<KanaComposer, {kin
 }
 
 export async function setup(P: Port): Promise<string> {
-  const signIn = t('Finish account setup in Kana. In /mcp, choose Kanaeru and sign in. Then run /kana setup again.') + '\nhttps://app.kanaeru.ai/login'
+  const signIn = t('Finish account setup in Kana. In /mcp, choose Kanaeru and sign in. Then run /kana setup again.') + (webOrigin('') ? '\n' + webOrigin('') + '/login' : '')
   let server: string
   try {
     server = await serverName(P)
@@ -395,7 +441,7 @@ export async function setup(P: Port): Promise<string> {
     const ready = context.eligible === true && machines.size > 0
     return [t('Connected to {0}', server),
       ...(ready ? [...machines].map(([name, runtimes]) => name + ' · ' + [...runtimes].join(', ')) : [t('No runtime is ready. Connect a machine in Kana, then run /kana setup again.')]),
-      'https://app.kanaeru.ai/machine-connect',
+      ...(webOrigin(server) ? [webOrigin(server) + '/machine-connect'] : []),
       t('Open /kana to choose a workspace or /kana new to start one.'),
     ].join('\n')
   } catch {
@@ -596,8 +642,55 @@ export async function loadWorkspaces(P: Port, more = false): Promise<void> {
     const page = readWorkspaces(await data(P, 'kanaeru_list_conversations', { limit: 100, offset }), await P.now())
     // Two reads at once must not list a workspace twice.
     const known = new Set(held?.items.map(item => item.conversationId))
-    await P.state.workspaces.set(() => (held ? { ...page, items: [...held.items, ...page.items.filter(item => !known.has(item.conversationId))] } : page))
+    const items = held ? [...held.items, ...page.items.filter(item => !known.has(item.conversationId))] : page.items
+    await P.state.workspaces.set(() => ({ ...page, items, token: draftId() }))
   })
+}
+
+export async function loadInbox(P: Port): Promise<void> {
+  const held = await P.state.workspaces.get()
+  if (!held?.items.length) return
+  const token = draftId()
+  const active = await P.state.workspaces.set(old => old?.token === held.token ? { ...held, token, inbox: undefined } : old)
+  if (active?.token !== token) return
+  await P.state.notice.set(() => '')
+  await step(P, t('Reading inbox'), async () => {
+    const cards: InboxCard[] = []
+    let checked = 0
+    for (let i = 0; i < held.items.length; i += 20) {
+      const conversationIds = held.items.slice(i, i + 20).map(item => item.conversationId)
+      let cursor = ''
+      const visited = new Set<string>()
+      do {
+        if ((await P.state.workspaces.get())?.token !== token) return
+        if (visited.has(cursor) || visited.size >= 50) throw new Error(t('Check the inbox again.'))
+        visited.add(cursor)
+        const page = await data(P, 'kanaeru_read_human_inbox', {
+          conversationIds, include: 'understanding-gaps', limit: 20, ...(cursor ? { cursor } : {}),
+        })
+        if (!Array.isArray(page.items)) throw new Error(t('Check the inbox again.'))
+        for (const item of page.items.filter(isRecord)) {
+          const conversationId = text(item.conversationId), kanaSessionId = text(item.kanaSessionId), questionId = text(item.questionId)
+          if (!conversationIds.includes(conversationId) || !kanaSessionId || !questionId) continue
+          if (cards.some(row => row.conversationId === conversationId && row.kanaSessionId === kanaSessionId && row.questionId === questionId)) continue
+          cards.push({ conversationId, kanaSessionId, questionId, question: text(item.questionText).slice(0, 120), session: text(item.sessionType) })
+        }
+        cursor = text(page.nextCursor)
+      } while (cursor)
+      checked += conversationIds.length
+    }
+    await P.state.workspaces.set(old => old?.token === token
+      ? { ...old, inbox: { cards, checked, shown: 4, more: old.hasMore } } : old)
+  })
+}
+
+export async function openInboxCard(P: Port, card: InboxCard, token?: string): Promise<void> {
+  const list_ = await P.state.workspaces.get()
+  const workspace = list_?.items.find(row => row.conversationId === card.conversationId)
+  if (!workspace || list_?.token !== token) return
+  await chooseWorkspace(P, workspace)
+  if (!(await isCurrent(P, { conversationId: card.conversationId })) || (await P.state.selection.get())?.kanaSessionId) return
+  await chooseSession(P, card.kanaSessionId)
 }
 
 export async function chooseWorkspace(P: Port, workspace: KanaWorkspace): Promise<void> {
@@ -748,6 +841,10 @@ export async function loadChat(P: Port, quiet = false): Promise<void> {
     const read_ = await readSessionChat(args => data(P, 'kanaeru_list_session_messages', args), selection.conversationId, kanaSessionId)
     const loaded = readMessages(read_, selection.conversationId, kanaSessionId, await P.now())
     if (!(await isCurrent(P, scope))) return
+    const key = sessionKey(await P.state.server.get(), selection.conversationId, kanaSessionId)
+    const latest = latestReply(loaded)?.id ?? ''
+    await P.state.seen.set(old => old[key] === undefined ? { ...old, [key]: latest } : old)
+    if (!(await isCurrent(P, scope))) return
     await P.state.chat.set(held => withEarlierKept(held, withTextTimes(held, loaded)))
     await remember(P)
     // A question round is fetched only while the session's newest message is
@@ -827,6 +924,18 @@ async function isReplyComing(P: Port): Promise<boolean> {
  * Sends the person's words to the selected Kana session. Only the person's
  * own Enter in the chat box calls this; the reply is followed like any turn.
  */
+export const sessionKey = (server: string, conversationId: string, sessionId: string) =>
+  JSON.stringify([configuredServer && configuredServer !== 'auto' ? configuredServer : server, conversationId, sessionId])
+
+export async function sendDraft(P: Port, session: SessionRef, key: string, value: string): Promise<void> {
+  const sent = await send(P, value.replace(/^@kana\b[:,]?\s*/i, ''), session)
+  await P.state.drafts.set(old => {
+    if (old[key] !== value) return old
+    if (!sent.isSent) return { ...old, ['retry-' + key]: '-' + draftId() }
+    return { ...old, [key]: '', ['retry-' + key]: '' }
+  })
+}
+
 export async function send(P: Port, message: string, origin?: 'prompt' | (SessionRef & { followUp?: boolean })): Promise<SendResult> {
   const refuse = async (text: string): Promise<SendResult> => {
     await P.state.notice.set(() => text)
@@ -834,7 +943,8 @@ export async function send(P: Port, message: string, origin?: 'prompt' | (Sessio
   }
   const selection = await P.state.selection.get()
   const words = message.trim()
-  if (!selection?.kanaSessionId) return refuse(t('Pick a workspace first: /kana <workspace name>.'))
+  const screen = await P.state.screen.get()
+  if (!selection?.kanaSessionId || screen === 'workspaces') return refuse(t('Pick a workspace first: /kana <workspace name>.'))
   if (origin && origin !== 'prompt' && !inScope(origin, selection)) return refuse(t('The destination changed. Refresh and select a runtime again.'))
   if (!words) return refuse(t('Nothing to send. Write your message after @kana.'))
   const composer = await P.state.composer.get()

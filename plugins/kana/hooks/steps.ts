@@ -300,6 +300,14 @@ const seconds = (value: unknown) => (typeof value === 'number' && Number.isFinit
 /** A session's `sessionSteps` as Kana's list answers it; undefined when it tracks none. */
 export function readSessionSteps(raw: unknown): KanaSessionSteps | undefined {
   if (!isRecord(raw)) return undefined
+  // Each Outcome round has a stable opaque group ID. Number the rounds
+  // before folding earlier steps so the header and progress rail agree.
+  const rounds = new Map<string, number>()
+  const groupName = (name: string) => {
+    if (!name.startsWith('round:')) return name || 'Steps'
+    if (!rounds.has(name)) rounds.set(name, rounds.size + 1)
+    return t('Outcome round {0}', rounds.get(name)!)
+  }
   const steps = list(raw.steps).filter(isRecord).flatMap((step: Json): KanaStep[] => {
     const id = text(step.id)
     if (!id) return []
@@ -309,7 +317,7 @@ export function readSessionSteps(raw: unknown): KanaSessionSteps | undefined {
     return [{
       id,
       title: text(step.title) || id,
-      group: text(step.group) || 'Steps',
+      group: groupName(text(step.group)),
       status,
       ...(estimate !== undefined ? { estimateSeconds: estimate } : {}),
       ...(actual !== undefined ? { actualSeconds: actual } : {}),

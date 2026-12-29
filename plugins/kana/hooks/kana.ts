@@ -291,7 +291,10 @@ export function readSessions(data: Json, conversationId: string, readAt: number)
       if (!isRecord(raw) || !text(raw.id)) return []
       const target = raw.runtimeSelection
       const runtime = isRecord(target) && text(target.machineId) && text(target.runtimeType)
-        ? { machineId: text(target.machineId), runtimeType: text(target.runtimeType), model: text(target.model) }
+        ? { machineId: text(target.machineId), runtimeType: text(target.runtimeType), model: text(target.model),
+            ...(text(target.effort) ? { effort: text(target.effort) } : {}),
+            ...(typeof target.contextPercent === 'number' && target.contextPercent >= 0 && target.contextPercent <= 100
+              ? { contextPercent: target.contextPercent } : {}) }
         : undefined
       const steps = readSessionSteps(raw.sessionSteps) ?? talkSteps(text(raw.sessionType), text(raw.status))
       return [{

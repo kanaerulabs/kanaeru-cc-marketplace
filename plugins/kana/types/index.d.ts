@@ -21,7 +21,10 @@ export type KanaWorkspace = {
   lastActivityAt: string
 }
 
+export type InboxCard = { conversationId: string; kanaSessionId: string; questionId: string; question: string; session: string }
 export type KanaWorkspaces = {
+  inbox?: { cards: InboxCard[]; checked: number; shown: number; more: boolean }
+  token?: string
   items: KanaWorkspace[]
   total: number
   hasMore: boolean
@@ -44,7 +47,7 @@ export type KanaStep = {
 export type KanaSessionSteps = { currentStepId?: string; steps: KanaStep[] }
 
 /** One lifecycle session of a Workspace (vision, planning, review, execution...). */
-export type KanaTarget = { machineId: string; runtimeType: string; model?: string }
+export type KanaTarget = { effort?: string; contextPercent?: number; machineId: string; runtimeType: string; model?: string }
 export type KanaChoice = KanaTarget & { name: string; models: string[] }
 export type SourceKind = { connectorId?: string; connectorType: string; itemType: string; label: string; live: boolean }
 export type SourceItem = { connectorId?: string; connectorType: string; itemType: string; url: string; title?: string; externalId?: string; providerAccountId?: string; contextMode: 'snapshot' | 'live' }
@@ -52,6 +55,7 @@ export type SourceMenu = {
   id: string
   session?: { conversationId: string; kanaSessionId: string }
   draft?: string
+  unavailable?: string[]
   choices: SourceKind[]
   existing: string[]
   selected?: SourceKind
@@ -60,9 +64,9 @@ export type SourceMenu = {
   cursor?: string
   candidate?: SourceItem
 }
-export type KanaComposer =
-  | { kind: 'new'; submittedLocale?: string; sources: SourceItem[]; id: string; choices: KanaChoice[]; title: string; goal: string; choice?: number; model?: string }
-  | { kind: 'switch'; conversationId: string; kanaSessionId: string; current: KanaTarget; choices: KanaChoice[]; next?: string }
+export type KanaComposer = ({ unavailable?: string[]; reselect?: boolean } & (
+  | { kind: 'new'; titleKey?: string; goalKey?: string; submittedLocale?: string; sources: SourceItem[]; id: string; choices: KanaChoice[]; title: string; goal: string; choice?: number; model?: string }
+  | { kind: 'switch'; conversationId: string; kanaSessionId: string; current: KanaTarget; choices: KanaChoice[]; next?: string }))
 
 export type KanaSession = {
   taskId?: string
@@ -408,6 +412,8 @@ declare module 'claude-code' {
       capability: string
       sources: Shaped<SourceMenu | null>
       composer: Shaped<KanaComposer | null>
+      drafts: Record<string, string>
+      seen: Record<string, string>
       workspaceFilter: string
       /** The page shown of the open Blueprint section's text. */
       blueprintPage: number

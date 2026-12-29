@@ -1,6 +1,10 @@
 # Kana for Claude Code
 
-Open a Kana workspace beside your conversation in Claude Code. Follow a session, answer Kana’s questions and review Blueprints without leaving your terminal.
+**Turn an idea into a plan without leaving Claude Code.** Open Kana in the side pane, answer questions about your Vision and follow each Outcome into planning.
+
+Choose where you work and where Kana runs independently. For example, open Claude Code in an Orca terminal and pick Antigravity on your connected machine. Send a message in the **@kana** field on the right. Antigravity runs the session and Kana’s reply appears beside your Claude conversation.
+
+[Read the Kanaeru docs](https://docs.kanaeru.ai)
 
 ## Get started
 
@@ -38,6 +42,14 @@ If the connection drops during creation, choose **Retry the same request**. Kana
 In Claude Desktop, type directly in the **@kana** field in the pane. In a terminal, you can also run `/kana send Suggest a short name for our shelf`. Both send to the selected session without a Claude model turn.
 
 The main Claude prompt also accepts `@kana Suggest a short name for our shelf`. The mod stops that prompt from reaching Claude. Claude Desktop can show “Prompt blocked by a hook” even when Kana received it. Look for your message in the pane before retrying. The terminal clears a delivered message if you have not edited it.
+
+## Pick up where you left off
+
+- Run `/kana inbox` to see open questions and understanding gaps across the loaded workspaces. Open a card to read its session. Use **Read more** and **Inbox** to check more workspaces. Review decisions in their own session.
+- The pane keeps unsent text separately for each session while Claude Code stays open. **New reply** takes you to the latest messages.
+- If a machine is missing, select **Wake or connect**. Return and press **Recheck machines**. This keeps your Vision text and sources. If your choice becomes unavailable, select an agent again.
+- In **Sources**, use **Manage connections** for authentication. Then select **Check sources**. **Retry search** repeats the last search. Source status and sync times appear when available.
+- **Attach files in Kana** opens the selected session in the web app. Add files there. The pane does not read files from your computer for a message.
 
 ## Context sources
 
@@ -82,6 +94,7 @@ These tools use the selected Kana MCP connection. Claude Code handles authentica
 
 | Trigger | MCP calls |
 | --- | --- |
+| Inbox | `kanaeru_read_human_inbox` for the loaded workspaces |
 | Setup, machine selection or source search | `kanaeru_get_workspace_creation_context`, `kanaeru_list_context_sources` |
 | Open, refresh, restore or poll a workspace | `kanaeru_list_conversations`, `kanaeru_read_workspace_overview`, `kanaeru_list_sessions`, `kanaeru_list_session_messages`, `kanaeru_list_understanding_gaps`, `kanaeru_get_contextual_ui`, `kanaeru_read_app_capabilities` |
 | Inspect work, questions or a Blueprint | `kanaeru_read_task`, `kanaeru_read_outcome`, `kanaeru_list_outcome_tasks`, `kanaeru_prepare_question_round`, `kanaeru_open_artifact`, `kanaeru_render_blueprint_artifact` |
