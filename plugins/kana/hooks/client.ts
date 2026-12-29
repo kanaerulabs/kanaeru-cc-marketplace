@@ -19,6 +19,7 @@ import type {
   KanaScreen,
   KanaScreens,
   KanaSelection,
+  KanaSession,
   KanaSessions,
   KanaTaskJourneys,
   KanaTurn,
@@ -1036,6 +1037,25 @@ export async function sendDraft(P: Port, session: SessionRef, key: string, value
   })
 }
 
+/** A pending runtime choice applies only to the Vision it was checked against. */
+function runtimeChange(picker: Switch, selection: KanaSelection, session?: KanaSession): Json | string {
+  if (picker.reselect) return t('The destination changed. Refresh and select a runtime again.')
+  if (picker.checking) return t('Checking saved work…')
+  if (!picker.next) return {}
+  const current = session?.runtime
+  if (!inScope(picker, selection) || !current || session?.sessionType !== 'vision' ||
+      current.machineId !== picker.current.machineId || current.runtimeType !== picker.current.runtimeType)
+    return t('The destination changed. Refresh and select a runtime again.')
+  const change = targetArgs(current, picker.next)
+  if (picker.next.machineId === current.machineId) return change
+  const plan = picker.handoff
+  if (!plan || !picker.canMove) return t('The destination changed. Refresh and select a runtime again.')
+  if (plan.degraded && !plan.accepted) return t('Review the recovery warning before sending.')
+  change.handoffSourceRuntimeId = plan.sourceRuntimeId
+  if (plan.degraded) change.handoffAcceptDegraded = true
+  return change
+}
+
 export async function send(P: Port, message: string, origin?: 'prompt' | (SessionRef & { followUp?: boolean })): Promise<SendResult> {
   const refuse = async (text: string): Promise<SendResult> => {
     await P.state.notice.set(() => text)
@@ -1053,24 +1073,9 @@ export async function send(P: Port, message: string, origin?: 'prompt' | (Sessio
   const target = listed?.conversationId === selection.conversationId ? sendTarget(selection, listed.items) : undefined
   if (target && 'refused' in target) return refuse(target.refused)
   if (origin && origin !== 'prompt' && target?.movedFrom) return refuse(t('This session ended. Choose an active session.'))
-  let change: Json = {}
   const switchRuntime = origin === 'prompt' || (origin && !origin.followUp)
-  if (switchRuntime && composer?.reselect) return refuse(t('The destination changed. Refresh and select a runtime again.'))
-  if (switchRuntime && composer?.checking) return refuse(t('Checking saved work…'))
-  if (switchRuntime && composer?.next) {
-    const current = target?.session.runtime
-    if (!inScope(composer, selection) || !current || target?.movedFrom || target?.session.sessionType !== 'vision' ||
-        current.machineId !== composer.current.machineId || current.runtimeType !== composer.current.runtimeType)
-      return refuse(t('The destination changed. Refresh and select a runtime again.'))
-    change = targetArgs(current, composer.next)
-    if (composer.next.machineId !== current.machineId) {
-      const plan = composer.handoff
-      if (!plan || !composer.canMove) return refuse(t('The destination changed. Refresh and select a runtime again.'))
-      if (plan.degraded && !plan.accepted) return refuse(t('Review the recovery warning before sending.'))
-      change.handoffSourceRuntimeId = plan.sourceRuntimeId
-      if (plan.degraded) change.handoffAcceptDegraded = true
-    }
-  }
+  const change = switchRuntime && composer ? runtimeChange(composer, selection, target?.movedFrom ? undefined : target?.session) : {}
+  if (typeof change === 'string') return refuse(change)
   if (target?.movedFrom) await chooseSession(P, target.session.id)
   const base = await claimTurn(P, selection.conversationId, target?.session.id ?? selection.kanaSessionId, words)
   if (!base) return refuse(t('Kana is still replying. Wait for her reply before sending again.'))

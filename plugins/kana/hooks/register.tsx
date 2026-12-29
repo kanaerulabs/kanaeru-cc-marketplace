@@ -6,6 +6,8 @@ import type {
   KanaBlueprint,
   KanaBlueprintRow,
   KanaChat,
+  KanaComposer,
+  KanaTarget,
   KanaDelivery,
   KanaGap,
   KanaHumanAction,
@@ -824,6 +826,37 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   if (composer?.kind === 'new') return newWorkspace(composer)
   const drafts = await read($, draftsAtom)
   const seen = await read($, seenAtom)
+  const runtimePicker = (picker: Extract<KanaComposer, { kind: 'switch' }>, current: KanaTarget) => {
+    if (picker.handoff) return <Box flexDirection="column">
+      <Text color={picker.handoff.degraded ? 'warning' : undefined}>{picker.handoff.summary}</Text>
+      {picker.handoff.degraded && !picker.handoff.accepted &&
+        <Button key="confirm-restore" label={t('Continue with available history')} onPress={act(async P => {
+          await P.state.composer.set(old => old?.kind === 'switch' && old.id === picker.id && old.handoff
+            ? { ...old, handoff: { ...old.handoff, accepted: true } } : old)
+          await P.state.notice.set(() => '')
+        })} />}
+    </Box>
+    if (picker.next) return null
+    return <Box flexDirection="column">
+      {!picker.choices.some(item => item.machineId === current.machineId) &&
+        <Text color="warning">{picker.choices.length ? t('The current machine is unavailable. Choose a machine below.') : t('No runtime is ready on this machine.')}</Text>}
+      {[...new Set(picker.choices.map(item => item.machineId))].map(id => (
+        <Box key={'machine-' + id} flexDirection="column">
+          <Text bold>{picker.choices.find(item => item.machineId === id)?.name}</Text>
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            {picker.choices.map((item, i) => item.machineId === id &&
+              <Button key={'runtime-' + i}
+                label={(id === current.machineId && item.runtimeType === current.runtimeType ? '● ' : '') + item.runtimeType}
+                onPress={act(P => K.selectTarget(P, picker, item))} />)}
+          </Box>
+        </Box>
+      ))}
+      {!busy && <Button key="check-runtime" label={t('Recheck machines')} onPress={act(P => K.recheck(P, picker))} />}
+      {!picker.canMove && !web && <Text>{t('Open this session in your Kana app to change machines.')}</Text>}
+      {!picker.canMove && web && <Link key="open-session" href={web + '/chat/' + encodeURIComponent(picker.conversationId) + '?sessionId=' + encodeURIComponent(picker.kanaSessionId)} label={t('Change machines in this session in Kana')} />}
+      {web && <Link key="wake" href={web + '/machine-connect'} label={t('Wake or connect')} />}
+    </Box>
+  }
   const runtimeControls = () => {
     const current = session?.runtime
     const thread = K.sessionKey(server, selection?.conversationId ?? '', session?.id ?? '')
@@ -858,34 +891,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           }))} />
           {picker && <Button key="cancel-runtime" label={t('Cancel')} onPress={cancel} />}
         </Box>
-        {picker && !picker.next && <Box flexDirection="column">
-          {!picker.choices.some(item => item.machineId === current.machineId) &&
-            <Text color="warning">{picker.choices.length ? t('The current machine is unavailable. Choose a machine below.') : t('No runtime is ready on this machine.')}</Text>}
-          {[...new Set(picker.choices.map(item => item.machineId))].map(id => (
-            <Box key={'machine-' + id} flexDirection="column">
-              <Text bold>{picker.choices.find(item => item.machineId === id)?.name}</Text>
-              <Box flexDirection="row" flexWrap="wrap" gap={1}>
-                {picker.choices.map((item, i) => item.machineId === id &&
-                  <Button key={'runtime-' + i}
-                    label={(id === current.machineId && item.runtimeType === current.runtimeType ? '● ' : '') + item.runtimeType}
-                    onPress={act(P => K.selectTarget(P, picker, item))} />)}
-              </Box>
-            </Box>
-          ))}
-          {!busy && <Button key="check-runtime" label={t('Recheck machines')} onPress={act(P => K.recheck(P, picker))} />}
-          {!picker.canMove && !web && <Text>{t('Open this session in your Kana app to change machines.')}</Text>}
-          {!picker.canMove && web && <Link key="open-session" href={web + '/chat/' + encodeURIComponent(selection.conversationId) + '?sessionId=' + encodeURIComponent(session.id)} label={t('Change machines in this session in Kana')} />}
-          {web && <Link key="wake" href={web + '/machine-connect'} label={t('Wake or connect')} />}
-        </Box>}
-        {picker?.handoff && <Box flexDirection="column">
-          <Text color={picker.handoff.degraded ? 'warning' : undefined}>{picker.handoff.summary}</Text>
-          {picker.handoff.degraded && !picker.handoff.accepted &&
-            <Button key="confirm-restore" label={t('Continue with available history')} onPress={act(async P => {
-              await P.state.composer.set(old => old?.kind === 'switch' && old.id === picker.id && old.handoff
-                ? { ...old, handoff: { ...old.handoff, accepted: true } } : old)
-              await P.state.notice.set(() => '')
-            })} />}
-        </Box>}
+        {picker && runtimePicker(picker, current)}
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
           {newest && <Button key="latest" label={unread ? t('New reply ↓') : t('Latest')} variant={unread ? 'primary' : undefined} onPress={jump} />}
           {web && <Button key="files-toggle" label={t('Files')} onPress={toggleExpanded('files-' + thread)} />}
