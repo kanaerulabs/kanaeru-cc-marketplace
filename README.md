@@ -71,7 +71,7 @@ Open Claude Code in any supported terminal. For example, use an Orca terminal ta
 
 ![An annotated @kana message, reply and Antigravity runtime in Claude Code inside Orca](media/orca-annotated.png)
 
-To switch machines in an active Vision, select **Runtime** and choose a runtime under the machine name. Review what Kana can restore. If the previous machine is offline, work after its last checkpoint may stay there. Select **Continue with available history** only if you accept that limit. Send your next message to switch. **Cancel** keeps the current machine and your draft. On older servers, use **Change machines in this session in Kana** to open the same conversation.
+To switch machines in an active Vision, select **Runtime** and choose a runtime under the machine name. Review what Kana can restore. If the previous machine is offline, work after its last checkpoint may stay there. Select **Continue with available history** only if you accept that limit. Send your next message to switch. **Cancel** keeps the current machine and your draft. If your server doesn’t support switching in the pane, open the same Vision in Kana. Use **Change machines in this session in Kana** if the link appears. You can keep your workspace.
 
 Use a recent Claude Code version with mod support. Tested with Claude Code 2.1.358 on macOS. Fullscreen terminal layout docks the pane beside the chat. The main screen layout shows the pane inline. Close an Orca sidebar for more room.
 
