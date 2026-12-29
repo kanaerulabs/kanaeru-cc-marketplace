@@ -1,50 +1,20 @@
 # Kana for Claude Code
 
+**English** · [日本語](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md)
+
 **Turn an idea into a plan without leaving Claude Code.** Open Kana in the side pane, answer questions about your Vision and follow each Outcome into planning.
 
-[Get started](#get-started) · [Videos](#watch-the-walkthroughs) · [Troubleshooting](#troubleshooting)
-
-<details>
-<summary>All sections</summary>
-
-- [Watch the walkthroughs](#watch-the-walkthroughs)
-- [Get started](#get-started)
-- [Choose where Kana runs](#choose-where-kana-runs)
-- [What happens after you start](#what-happens-after-you-start)
-- [Send a message](#send-a-message)
-- [Pick up where you left off](#pick-up-where-you-left-off)
-- [Context sources](#context-sources)
-- [See the same session in three places](#see-the-same-session-in-three-places)
-  - [Terminal](#claude-code-in-a-terminal)
-  - [Claude Desktop](#claude-desktop)
-  - [Orca](#claude-code-in-orca)
-- [Terminal colors](#terminal-colors)
-- [Review a decision](#review-a-decision)
-- [Troubleshooting](#troubleshooting)
-- [Connections and privacy](#connections-and-privacy)
-  - [What runs locally](#what-runs-locally)
-  - [When the pane calls tools](#when-the-pane-calls-tools)
-- [Update or remove](#update-or-remove)
-
-</details>
+[Get started](https://github.com/kanaerulabs/kanaeru-cc-marketplace#get-started) · [Videos](https://github.com/kanaerulabs/kanaeru-cc-marketplace#videos) · [Choose where Kana runs](https://github.com/kanaerulabs/kanaeru-cc-marketplace#choose-where-kana-runs)<br>
+[What happens after you start](https://github.com/kanaerulabs/kanaeru-cc-marketplace#what-happens-after-you-start) · [Send a message](https://github.com/kanaerulabs/kanaeru-cc-marketplace#send-a-message) · [Pick up where you left off](https://github.com/kanaerulabs/kanaeru-cc-marketplace#pick-up-where-you-left-off)<br>
+[Context sources](https://github.com/kanaerulabs/kanaeru-cc-marketplace#context-sources) · [See the same session in three places](https://github.com/kanaerulabs/kanaeru-cc-marketplace#see-the-same-session-in-three-places) · [Pane language](https://github.com/kanaerulabs/kanaeru-cc-marketplace#pane-language)<br>
+[Terminal colors](https://github.com/kanaerulabs/kanaeru-cc-marketplace#terminal-colors) · [Review a decision](https://github.com/kanaerulabs/kanaeru-cc-marketplace#review-a-decision) · [Troubleshooting](https://github.com/kanaerulabs/kanaeru-cc-marketplace#troubleshooting)<br>
+[Connections and privacy](https://github.com/kanaerulabs/kanaeru-cc-marketplace#connections-and-privacy) · [Update or remove](https://github.com/kanaerulabs/kanaeru-cc-marketplace#update-or-remove)
 
 **Seeing “Pick a workspace” for the first time?** Run `/kana setup` in the Claude Code prompt. Once a machine is ready, click **New workspace** or run `/kana new Pebble Timer`. The **Name** field searches existing workspaces.
 
-## Watch the walkthroughs
-
-Choose **Phone** for a portrait close-up or **Wide** for the full window. The first four videos follow Pebble Timer from installation to the start of Planning.
-
-| Video | Phone | Wide |
-| --- | --- | --- |
-| Terminal | [▶︎ 1:37](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-terminal.mp4) | [▶︎ 1:25](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-terminal.mp4) |
-| Claude Desktop | [▶︎ 1:34](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-desktop.mp4) | [▶︎ 1:25](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-desktop.mp4) |
-| Orca | [▶︎ 1:28](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-orca.mp4) | [▶︎ 1:19](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-orca.mp4) |
-| Antigravity | [▶︎ 1:28](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-antigravity.mp4) | [▶︎ 1:19](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-antigravity.mp4) |
-| Answer & send | [▶︎ 0:22](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-fix.mp4) | [▶︎ 0:18](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-fix.mp4) |
-
-The videos use one staging workspace. They omit credentials and show the approvals we completed with the Kana CLI. The Antigravity video shows Claude Code in its terminal.
-
 ## Get started
+
+**Have a dedicated Kana server?** Start with [Connections and privacy](https://github.com/kanaerulabs/kanaeru-cc-marketplace#connections-and-privacy). Use your organization’s app to sign in and connect your machine.
 
 1. [Sign in to Kana](https://app.kanaeru.ai/login) with your invited account and finish onboarding.
 2. In a terminal, run these commands.
@@ -61,7 +31,45 @@ claude plugin install kana@kanaeru-cc-marketplace
 
 **Already have a workspace?** Run `/kana` and type part of its name into **Name**. Select the matching workspace and the session you want.
 
-The plugin includes `https://api.kanaeru.ai/mcp/client`. Sign in through your browser and keep tokens out of chat. [Read the Kanaeru docs](https://docs.kanaeru.ai).
+The default connection uses `https://api.kanaeru.ai/mcp/client`. Sign in through your browser and keep tokens out of chat. [Read the Kanaeru docs](https://docs.kanaeru.ai).
+
+<a id="watch-the-walkthroughs"></a>
+
+## Videos
+
+[Terminal](https://github.com/kanaerulabs/kanaeru-cc-marketplace#terminal) · [Desktop walkthrough](https://github.com/kanaerulabs/kanaeru-cc-marketplace#desktop-walkthrough) · [Orca](https://github.com/kanaerulabs/kanaeru-cc-marketplace#orca) · [Antigravity terminal](https://github.com/kanaerulabs/kanaeru-cc-marketplace#antigravity-terminal) · [Answer and send](https://github.com/kanaerulabs/kanaeru-cc-marketplace#answer-and-send)
+
+Watch Pebble Timer go from installation to the start of Planning. Choose a player below or open the wide version for the full window. The four walkthroughs share a staging workspace. We omitted sign-in details and completed the approvals with the Kana CLI. The Antigravity walkthrough shows Claude Code in its terminal.
+
+### Terminal
+
+https://github.com/user-attachments/assets/180393e1-0f84-451a-a049-16df9e6cb063
+
+[Portrait 1:37](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-terminal.mp4) · [Wide 1:25](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-terminal.mp4)
+
+### Desktop walkthrough
+
+https://github.com/user-attachments/assets/eb110b0a-0216-427e-ad16-07ef5e18a0a8
+
+[Portrait 1:34](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-desktop.mp4) · [Wide 1:25](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-desktop.mp4)
+
+### Orca
+
+https://github.com/user-attachments/assets/d15e1fc7-c15a-4aca-8ffd-9367d4141a1e
+
+[Portrait 1:28](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-orca.mp4) · [Wide 1:19](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-orca.mp4)
+
+### Antigravity terminal
+
+https://github.com/user-attachments/assets/1931240d-b4cb-4340-8766-ab71c1f32c3a
+
+[Portrait 1:28](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-antigravity.mp4) · [Wide 1:19](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-antigravity.mp4)
+
+### Answer and send
+
+https://github.com/user-attachments/assets/470144cc-05af-4c45-b9d6-137bb495ba3c
+
+[Portrait 0:22](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/phone/kana-fix.mp4) · [Wide 0:18](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@c993ed1/media/0.3.1/wide/kana-fix.mp4)
 
 ## Choose where Kana runs
 
@@ -109,6 +117,8 @@ Use **+ Sources** in a new Vision or **Sources** in an open session. Choose a co
 
 ## See the same session in three places
 
+[Claude Code in a terminal](https://github.com/kanaerulabs/kanaeru-cc-marketplace#claude-code-in-a-terminal) · [Claude Desktop](https://github.com/kanaerulabs/kanaeru-cc-marketplace#claude-desktop) · [Claude Code in Orca](https://github.com/kanaerulabs/kanaeru-cc-marketplace#claude-code-in-orca)
+
 In this example a book club asks Kana to name its shared shelf. Claude Code hosts the pane. Antigravity runs the Vision session on a connected machine. Kana suggests **The Nightstand**. Direct Kana messages use the selected runtime. You still need Claude Code access to load the plugin.
 
 ### Claude Code in a terminal
@@ -126,6 +136,10 @@ In the Code tab, open a local folder with the plugin installed. Run `/kana Moonl
 Use a terminal tab in Orca. The recording shows the Matrix theme. Watch the message move into the pane and the prompt clear. The captures show an earlier build of 0.2.0. The release also includes the direct message field and Sources.
 
 ![A delivered message clears from the prompt as Kana answers](media/orca.gif)
+
+## Pane language
+
+In `/plugin`, configure Kana and set **Pane language** to `ja` for Japanese or `en` for English. Restart Claude Code. The default, `auto`, uses English. Japanese translation sends pane text to Claude and uses your Claude allowance. Check the original before approving a decision.
 
 ## Terminal colors
 
@@ -150,14 +164,16 @@ Use `/kana decide` to list pending decisions and `/kana refresh` to reload the c
 
 - **The workspace list is empty.** Run `/kana setup`. If it lists an available machine and runtime, select **New workspace**. If you expected to see an existing workspace, check the server and account in `/mcp`.
 - **No machine is ready.** [Connect or wake a machine](https://app.kanaeru.ai/machine-connect), then select **Recheck machines** in the new workspace form.
-- **Claude Desktop says a hook blocked your prompt.** Check the Kana pane before sending again. For future messages, use the [@kana field](#send-a-message) in the pane.
-- **The pane asks you to review in Kana.** [Open the decision](#review-a-decision) with the same account, then refresh the pane.
+- **Claude Desktop says a hook blocked your prompt.** Check the Kana pane before sending again. For future messages, use the [@kana field](https://github.com/kanaerulabs/kanaeru-cc-marketplace#send-a-message) in the pane.
+- **The pane asks you to review in Kana.** [Open the decision](https://github.com/kanaerulabs/kanaeru-cc-marketplace#review-a-decision) with the same account, then refresh the pane.
 
 ## Connections and privacy
 
-The plugin uses Claude Code’s MCP connection for workspace access. If you use a separate trusted Kana deployment, add its full client endpoint with `claude mcp add --scope user --transport http my-kana <client-endpoint>` and sign in with `/mcp`. Set **Kana MCP server** to the server name in the plugin options. Check the selected server with `/kana setup` before sending a message.
+[What runs locally](https://github.com/kanaerulabs/kanaeru-cc-marketplace#what-runs-locally) · [When the pane calls tools](https://github.com/kanaerulabs/kanaeru-cc-marketplace#when-the-pane-calls-tools)
 
-Claude Code keeps the last workspace selection and recent chat excerpts locally. The pane polls the connected server for updates. Optional Japanese translation sends the text in the pane to Claude and uses your Claude allowance. Set **Pane language** to `ja` for Japanese or `en` for English. Review the original before you approve a decision.
+The plugin uses Claude Code’s MCP connection for workspace access. If you use a separate trusted Kana deployment, add its full client endpoint with `claude mcp add --scope user --transport http my-kana <client-endpoint>` and sign in with `/mcp`. Set the server name to the server name in the plugin options. Check the selected server with `/kana setup` before sending a message.
+
+Claude Code keeps the last workspace selection and recent chat excerpts locally. The pane polls the connected server for updates.
 
 Mockup Blueprints can run generated HTML in a sandboxed frame in a separate local Chromium profile. Large or unsupported mockups can fall back to an outline. Only open working screens from workspaces you trust. Only install trusted plugins.
 
@@ -187,4 +203,4 @@ The `tool.offer` and `tool.call` hooks hide and deny human decision tools for th
 
 Run `claude plugin marketplace update kanaeru-cc-marketplace` and `claude plugin update kana@kanaeru-cc-marketplace`. Restart Claude Code. To remove the plugin, run `claude plugin uninstall kana@kanaeru-cc-marketplace`.
 
-[Back to top](#kana-for-claude-code) · [Support](https://www.kanaeru.ai/contact) · [Privacy](https://app.kanaeru.ai/privacy) · [Terms](https://app.kanaeru.ai/legal/terms) · [License](LICENSE)
+[Back to top](https://github.com/kanaerulabs/kanaeru-cc-marketplace#kana-for-claude-code) · [Support](https://www.kanaeru.ai/contact) · [Privacy](https://app.kanaeru.ai/privacy) · [Terms](https://app.kanaeru.ai/legal/terms) · [License](LICENSE)
