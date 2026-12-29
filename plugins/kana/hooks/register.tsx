@@ -97,6 +97,7 @@ import {
 const screenAtom = atom({ plugin: 'kana', key: 'screen' } as const, 'home')
 // The screen an open Blueprint came from, so Back returns there.
 const blueprintFromAtom = atom({ plugin: 'kana', key: 'blueprintFrom' } as const, 'sessions')
+const connectionAtom = atom({ plugin: 'kana', key: 'connection' } as const, '')
 const serverAtom = atom({ plugin: 'kana', key: 'server' } as const, '')
 const themeAtom = atom({ plugin: 'kana', key: 'theme' } as const, 'default')
 const noticeAtom = atom({ plugin: 'kana', key: 'notice' } as const, '')
@@ -432,12 +433,10 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       !(screen === 'review' && item.kind === 'decision'))
     const first = waiting[0]
     // The press opens the step that holds what waits, even one the person folded.
-    const openAsks = async (P: Port, isBlueprint = false) => {
+    const openAsks = async (P: Port) => {
       if (!session?.steps) return
       const steps = stepsNow(session, chat, review, replying, listed)
-      const home = isBlueprint
-        ? steps.steps.find(step => step.id === BLUEPRINT_REVIEW_STEP) ?? asksStep(steps, chat, round, review)
-        : asksStep(steps, chat, round, review)
+      const home = asksStep(steps, chat, round, review)
       if (home) await P.state.openSteps.set(choices => chooseOpen(choices, home.id, true))
     }
     const lead = first
@@ -457,14 +456,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           await scrollTo({ key: 'round' })
         })
         : first.kind === 'blueprint'
-          ? hasSteps
-            // Its row sits under a step of this session: go there, not to the Overview.
-            ? act(async P => {
-              await K.show(P, 'steps')
-              await openAsks(P, true)
-              scrollTo({ key: `step-bp-${first.artifactId}` })
-            })
-            : openBlueprint(first.artifactId!)
+          ? openBlueprint(first.artifactId!)
           : act(async P => {
             await K.show(P, hasSteps ? 'steps' : 'review')
             await openAsks(P)
@@ -530,7 +522,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
               {'  '}{first.title}<Text dimColor> · {first.detail}</Text>
             </Text>
             <Box flexDirection="row" flexWrap="wrap" gap={1}>
-              <Button key="waiting-primary" label={first.actionLabel} variant="primary" autoFocus onPress={lead} />
+              <Button key="waiting-primary" label={first.kind === 'blueprint' && inFlight.includes(K.pressKey.open(first.artifactId!)) ? `${t('Opening the Blueprint')}…` : first.actionLabel} variant="primary" autoFocus onPress={lead} />
               {allWaiting.length > 1 && !hasSteps && screen !== 'review' && (
                 <Button key="waiting-all" label={t('All {0} on Overview', allWaiting.length)} dimColor onPress={go('review', K.loadOverview)} />
               )}
@@ -941,8 +933,21 @@ export function paneFor(surfaces: readonly string[]): { id: string; title: strin
 }
 
 export const register: Register = (on, options) => {
-  K.configure(String(options.server ?? ''))
+  const url = String(options.mcp_url ?? K.DEFAULT_URL)
+  const server = String(options.server ?? 'auto').trim()
+  K.configure(server, url)
+  let blocked = ''
+  const canStore = (key: string) => !K.usesDedicatedUrl() || key === 'terminal-theme'
   setLanguage(String(options.language ?? 'auto'))
+
+  // Hold only our own server during an interactive connection. The host can
+  // load MCP independently of hooks, so never put credentials in the URL.
+  on('mcp.connect', ($, e, next) => {
+    const message = blocked || K.connectionError(url, server, '')
+    if (message && e.provider.plugin === PLUGIN && (e.server === 'kanaeru' || e.server === 'plugin:kana:kanaeru'))
+      return { value: { isConnected: false, reason: 'failed', message } }
+    return next(e)
+  })
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -950,6 +955,16 @@ export const register: Register = (on, options) => {
       description: t('Open Kana: /kana [workspace] · /kana inbox · /kana setup · /kana guide · /kana theme · /kana decide [n] · /kana refresh · /kana link'),
       argumentHint: t('[workspace] | inbox | setup | guide | theme [name] | decide [n] | refresh | link'),
     })
+    // Session state survives /reload-plugins. Never replay a draft or a poll on a different endpoint.
+    const previous = await read($, connectionAtom) || (await read($, wordsInAtom) ? K.DEFAULT_URL : '')
+    blocked = K.connectionError(url, server, previous)
+    if (blocked) {
+      poll?.cancel()
+      port = undefined
+      $.ui.toast(blocked)
+      return next(e)
+    }
+    await update($, connectionAtom, () => url)
     icon = await $.fs.read(`${$.plugin.root}/.claude-plugin/icon.png`, { as: 'bytes' })
       .then(file => file.base64).catch(() => undefined)
     // This mod's own data folder: the pages and pictures of mockup screens.
@@ -1022,14 +1037,22 @@ export const register: Register = (on, options) => {
         wordsIn: { get: () => read($, wordsInAtom), set: change => update($, wordsInAtom, change) },
         sending: { get: () => read($, sendingAtom), set: change => update($, sendingAtom, change) },
       },
-      mcp: (server, tool, args) => $.mcp.call(server, tool, args),
+      // The engine omits app-only tools from the model's list. Only fixed
+      // app operations chosen by this pane may use the app channel.
+      mcp: (server, tool, args) => (HUMAN_ONLY_TOOLS as readonly string[]).includes(tool)
+        ? $.mcp.call(server, tool, args, { asApp: true })
+        : $.mcp.call(server, tool, args),
+      connectKana: async () => {
+        const connection = await $.mcp.connect('kanaeru')
+        return connection.isConnected ? connection.server : undefined
+      },
       tools: () => $.tool.list(),
       now: () => $.clock.now(),
       toast: text => $.ui.toast(text),
       notify: (text, options) => $.ui.notify(text, options),
       cancelNotify: key => $.ui.cancelNotify(key),
-      storeGet: key => $.store.get(key),
-      storeSet: (key, value) => $.store.set(key, value),
+      storeGet: async key => canStore(key) ? $.store.get(key) : undefined,
+      storeSet: async (key, value) => { if (canStore(key)) await $.store.set(key, value) },
       after: (ms, work) => {
         $.clock.after(ms, work)
       },
@@ -1093,7 +1116,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'kana' }, async ($, e) => {
     const name = e.args.trim()
     const P = port
-    if (!P) return { text: t('Kana is still starting. Try /kana again in a moment.') }
+    if (!P) return { text: blocked || t('Kana is still starting. Try /kana again in a moment.') }
     const direct = /^send(?:\s+([\s\S]*))?$/i.exec(name)
     if (direct) {
       if (!PERSON_ORIGINS.includes(e.origin?.kind ?? '')) return { text: t('Send this message yourself in the Kana pane.') }
@@ -1117,6 +1140,7 @@ export const register: Register = (on, options) => {
       await K.refresh(P)
       return { text: statusLine(await read($, selectionAtom), await read($, reviewAtom), await read($, turnAtom)) }
     }
+    if (/^link$/i.test(name) && K.usesDedicatedUrl()) return { text: t('Open the workspace in your organization’s Kana app.') }
     if (/^link$/i.test(name))
       return { text: t("Open this in Claude chat, where Kana's card can show and approve everything: {0}", claudeChatLink(await read($, selectionAtom))) }
     const placed = await $.ui.open(paneFor(await $.session.surfaces()))
@@ -1159,6 +1183,7 @@ export const register: Register = (on, options) => {
     return {
       text: placed.isPlaced
         ? t('{0}. The Kana pane is open.', line)
+        : K.usesDedicatedUrl() ? line + ' ' + t('Open the workspace in your organization’s Kana app.')
         : t("{0}.\nThis surface shows no pane. Type /kana decide to list what waits on you, or finish reviews in Claude chat: {1}", line, claudeChatLink(selection)),
     }
   })
@@ -1172,7 +1197,7 @@ export const register: Register = (on, options) => {
     const addressed = /^@kana\b[:,]?\s*([\s\S]*)$/i.exec(e.text.trim())
     if (!addressed || !PERSON_ORIGINS.includes(e.origin.kind)) return next(e)
     const P = port
-    if (!P) return { drop: t('Kana is still starting. Send it again in a moment.') }
+    if (!P) return { drop: blocked || t('Kana is still starting. Send it again in a moment.') }
     const sent = await K.send(P, addressed[1] ?? '', 'prompt')
     // A dropped prompt is restored by the terminal after this hook returns.
     // Only clear our own delivered message. The user may already be typing.
@@ -1220,7 +1245,7 @@ export const register: Register = (on, options) => {
 
   // ── The pane ─────────────────────────────────────────────────────────────
 
-  on('ui.render', { component: 'Pane', requestId: 'kana' }, async ($, e) => drawKana($, elementsFor($.ui.resolve(e), e.surface, await read($, themeAtom)), e.surface, e.props))
+  on('ui.render', { component: 'Pane', requestId: 'kana' }, async ($, e) => blocked ? $.ui.resolve(e).Text({ children: blocked }) : drawKana($, elementsFor($.ui.resolve(e), e.surface, await read($, themeAtom)), e.surface, e.props))
 
   // A click or a key on a mockup's picture, from the sheet over it. The message comes from code: only numbers in range and short keys are taken.
   const heardOf = { run: -1, n: 0 }
@@ -1246,7 +1271,7 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const selection = await read($, selectionAtom)
-    if (!selection || e.props.hasSurvey) return next(e)
+    if (blocked || !selection || e.props.hasSurvey) return next(e)
     const { Box, Text, Button } = elementsFor($.ui.resolve(e), e.surface, await read($, themeAtom))
     // Reading it draws the band again as translations land; it is drawn with the pane closed too.
     await read($, translatedAtom)
@@ -1451,7 +1476,7 @@ function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, ind
             and the press sends exactly what this card shows. */}
         {decisionLink !== undefined ? browserReview(els, decisionLink, key) : inFlight.includes(key)
           ? (sendingLine(els, `${key}-sending`, t('Preparing: {0}', tr(action.buttonLabel))) as never)
-          : <Button key={key} label={tr(action.buttonLabel)} variant="primary"
+          : <Button key={key} label={action.confirmUrl ? t('Get a new link') : tr(action.buttonLabel)} variant="primary"
               onPress={act(P => K.decide(P, { source: { conversationId: review.conversationId, kanaSessionId: review.kanaSessionId, messageId: review.messageId }, action }))} />}
       </Box>
       {action.confirmUrl && <Link key={'confirm-' + key} href={action.confirmUrl} label={t('Review and confirm in your browser')} />}
@@ -1985,7 +2010,7 @@ function overviewView(els: Els, view: {
           {view.replying ? (workingLine(els, 'overview', chat) as never) : null}
         </Box>
       )}
-      {review && <Link key="chat-link" href={claudeChatLink(view.selection)} label={t('Open this review in Claude chat')} />}
+      {review && !K.usesDedicatedUrl() && <Link key="chat-link" href={claudeChatLink(view.selection)} label={t('Open this review in Claude chat')} />}
     </Box>
   )
 }
@@ -2062,11 +2087,12 @@ function blueprintView(
         {canApproveBlueprint(bp) && view.decisionLink !== undefined ? browserReview(els, view.decisionLink, 'blueprint') : canApproveBlueprint(bp) && inFlight.includes(K.pressKey.approval(bp)) ? (
           sendingLine(els, 'approve-bp-sending', t('Preparing {0} v{1}', say(bp.title), bp.version)) as never
         ) : canApproveBlueprint(bp) ? (
-          <Button key={`approve-bp-v${bp.version}-${(bp.digest ?? '').slice(0, 12)}`} label={t('Approve v{0}', bp.version)} variant="primary" onPress={act(P => K.approveBlueprint(P, bp))} />
+          <Button key={`approve-bp-v${bp.version}-${(bp.digest ?? '').slice(0, 12)}`} label={bp.confirmUrl ? t('Get a new link') : t('Approve v{0}', bp.version)} variant="primary" onPress={act(P => K.approveBlueprint(P, bp))} />
         ) : (
           <Text dimColor>{bp.status === 'approved' ? t('Approved.') : t('This revision is not awaiting your review.')}</Text>
         )}
       </Box>
+      {bp.confirmUrl && canApproveBlueprint(bp) && <Text>{t('Nothing recorded yet. Refresh after confirming.')}</Text>}
       {bp.confirmUrl && canApproveBlueprint(bp) && <Link key="confirm-blueprint" href={bp.confirmUrl} label={t('Confirm v{0} in your browser, then refresh here', bp.version)} />}
     </Box>
   )
@@ -2138,7 +2164,7 @@ function blueprintView(
           })}
         </Box>
         {/* A terminal spells the whole address out, four lines of it; /kana link prints one when wanted. */}
-        {Svg ? <Link key="bp-chat-link" href={claudeChatLink(view.selection, `review the ${bp.title} Blueprint`)} label={t('Open in Claude chat')} /> : null}
+        {Svg && !K.usesDedicatedUrl() ? <Link key="bp-chat-link" href={claudeChatLink(view.selection, `review the ${bp.title} Blueprint`)} label={t('Open in Claude chat')} /> : null}
       </Box>
     )
     return body

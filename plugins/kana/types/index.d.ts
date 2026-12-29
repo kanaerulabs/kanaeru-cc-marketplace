@@ -409,6 +409,7 @@ declare module 'claude-code' {
       theme: string
       screen: KanaScreen
       server: string
+      connection: string
       notice: string
       busy: string
       /** What the connection says about app-only human decisions. */

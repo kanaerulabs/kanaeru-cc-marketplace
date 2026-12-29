@@ -1,15 +1,21 @@
 {
   "name": "kana",
-  "version": "0.3.1",
+  "version": "0.3.3",
   "description": "Open Kana workspaces beside Claude Code. Follow sessions, answer questions, review Blueprints and confirm decisions in your browser.",
   "author": {
     "name": "Kanaeru Labs"
   },
   "userConfig": {
+    "mcp_url": {
+      "type": "string",
+      "title": "Kana MCP URL",
+      "description": "Keep the default or paste the full HTTPS MCP URL from your administrator. Use auto for the server name. Never paste tokens.",
+      "default": "https://api.kanaeru.ai/mcp/client"
+    },
     "server": {
       "type": "string",
-      "title": "Kana MCP server",
-      "description": "Use auto to find Kana, or enter a server name from /mcp. A server name is not a URL.",
+      "title": "Existing MCP server name",
+      "description": "Leave auto for the plugin URL. With the default URL you can instead use an existing connection by name from /mcp.",
       "default": "auto"
     },
     "language": {
@@ -32,7 +38,7 @@
   "mcpServers": {
     "kanaeru": {
       "type": "http",
-      "url": "https://api.kanaeru.ai/mcp/client"
+      "url": "${user_config.mcp_url}"
     }
   }
 }

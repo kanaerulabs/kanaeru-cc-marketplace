@@ -7,6 +7,9 @@
 // has it and leaves the rest as sent. Text a model reads stays English.
 
 const JA = {
+  'Refresh the review before approving.': '承認前にレビューを更新してください。',
+  'Get a new link': 'リンクを再発行',
+  'Nothing was approved. Review this in Kana, then refresh.': 'まだ承認されていません。Kana で確認してから更新してください。',
   'Review in Kana': 'Kana で確認',
   'Review this in Kana with the same account. Then refresh this pane.': '同じアカウントで Kana を開いて確認し、このペインを更新してください。',
   'Open this workspace in Kana to review. Then run /kana refresh.': 'Kana でこのワークスペースを開いて確認し、/kana refresh を実行してください。',
@@ -144,6 +147,10 @@ const JA = {
   'No Blueprint open.': '開いているブループリントはありません。',
   'Open Kana: /kana [workspace] · /kana setup · /kana guide · /kana theme · /kana decide [n] · /kana refresh · /kana link': 'Kanaを開く: /kana [ワークスペース] · /kana decide [n] · /kana refresh · /kana link',
   '[workspace] | inbox | setup | guide | theme [name] | decide [n] | refresh | link': '[ワークスペース] | setup | guide | theme [name] | decide [n] | refresh | link',
+  'Set Kana MCP URL to the HTTPS endpoint from your administrator and set the server name to auto. Restart Claude Code.': '管理者指定の HTTPS エンドポイントを「Kana MCP URL」に設定し、サーバー名を auto にして Claude Code を再起動してください。',
+  'The Kana MCP URL changed. Start a new Claude Code session to connect.': 'Kana の MCP URL が変更されました。新しい Claude Code セッションで接続してください。',
+  'In /mcp, check the Kana plugin URL and sign in. Then run /kana setup again.': '/mcp で Kana プラグインの URL を確認してサインインし、/kana setup を再実行してください。',
+  'Open the workspace in your organization’s Kana app.': '組織の Kana アプリでワークスペースを開いてください。',
   'Kana is still starting. Try /kana again in a moment.': 'Kanaは起動中です。少し待ってから、もう一度 /kana を実行してください。',
   "Open this in Claude chat, where Kana's card can show and approve everything: {0}": 'Claudeチャットで開くと、Kanaのカードですべてを確認・承認できます: {0}',
   "Several workspaces match \"{0}\". Pick one in the Kana pane, or be more exact:\n{1}": "「{0}」に一致するワークスペースが複数あります。Kanaペインで選ぶか、より正確に入力してください:\n{1}",

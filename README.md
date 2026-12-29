@@ -146,7 +146,9 @@ Run `/kana theme` to see your current palette. Changes apply to the Kana pane an
 
 ## [Review a decision](https://github.com/kanaerulabs/kanaeru-cc-marketplace#review-a-decision)
 
-Open the session and review the question, task or Blueprint. If the card shows **Review in Kana**, open the session with the same account, review the current details there and refresh the pane. For a custom server, open the workspace in your own Kana deployment. A link alone never records an approval.
+Press **Review Architecture** or another Blueprint in **Waiting on you**. The pane opens that Blueprint directly. Check the title and version. **Back to the session** returns you to Planning or Review. Opening a Blueprint leaves it pending.
+
+If the card shows **Review in Kana**, open the session with the same account, review the current details there and refresh the pane. For a custom server, open the workspace in your own Kana deployment. A link alone never records an approval.
 
 If the card has an approval button, press it to prepare the revision shown. Follow the private confirmation link in the pane. Sign in as the same person and complete the approval in your browser within ten minutes. Return to the pane and press **Refresh**. If the link expires, prepare a new one. Never share a confirmation link.
 
@@ -161,9 +163,20 @@ Use `/kana decide` to list pending decisions and `/kana refresh` to reload the c
 
 ## [Connections and privacy](https://github.com/kanaerulabs/kanaeru-cc-marketplace#connections-and-privacy)
 
-The plugin uses Claude Code’s MCP connection for workspace access. If you use a separate trusted Kana deployment, add its full client endpoint with `claude mcp add --scope user --transport http my-kana <client-endpoint>` and sign in with `/mcp`. Set the server name to the server name in the plugin options. Check the selected server with `/kana setup` before sending a message.
+The default Kana MCP URL is `https://api.kanaeru.ai/mcp/client`. For a dedicated server, get the full HTTPS URL including the path from your administrator. Keep it private. Check the destination before saving it. Claude Code can connect before the plugin loads. Never include credentials, a query or a fragment.
 
-Claude Code keeps the last workspace selection and recent chat excerpts locally. The pane polls the connected server for updates.
+**Already installed?** Open `/plugin` and configure Kana. Paste the URL into **Kana MCP URL** and leave **Existing MCP server name** on `auto`. If you already have a named connection, keep the default URL and enter that name instead.
+
+**Installing for the first time?** If your shell has the address in `KANA_MCP_URL`, use these commands.
+
+```sh
+claude plugin marketplace add kanaerulabs/kanaeru-cc-marketplace
+claude plugin install kana@kanaeru-cc-marketplace --config mcp_url="${KANA_MCP_URL:?Set KANA_MCP_URL first}" --config server=auto
+```
+
+Restart Claude Code. Verify the destination and sign in with `/mcp`, then run `/kana setup`. A dedicated URL keeps the pane on that connection and skips the shared workspace and translation caches.
+
+With the default URL, Claude Code keeps the last workspace selection and recent chat excerpts locally. The pane polls the connected server for updates.
 
 Mockup Blueprints can run generated HTML in a sandboxed frame in a separate local Chromium profile. Large or unsupported mockups can fall back to an outline. Only open working screens from workspaces you trust. Only install trusted plugins.
 

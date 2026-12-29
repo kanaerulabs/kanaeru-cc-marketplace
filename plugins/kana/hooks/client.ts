@@ -50,6 +50,7 @@ import {
   readHumanReceipt,
   readBlueprintApproval,
   explainFailure,
+  missingPreparation,
   readResponse,
   readReview,
   readRound,
@@ -127,6 +128,7 @@ export type Port = {
     sending: Cell<string[]>
   }
   mcp: (server: string, tool: string, args: Json) => Promise<McpResult>
+  connectKana: () => Promise<string | undefined>
   tools: () => Promise<readonly { name: string }[]>
   now: () => Promise<number>
   toast: (text: string) => void
@@ -175,12 +177,33 @@ const FOLLOW_ATTEMPTS = 5
  */
 let keptServer = ''
 
-export function configure(server: string): void {
+export const DEFAULT_URL = 'https://api.kanaeru.ai/mcp/client'
+let dedicated = false
+const missingTools = new WeakMap<Port, Set<string>>()
+export const usesDedicatedUrl = () => dedicated
+
+export function configure(server: string, url = DEFAULT_URL): void {
   configuredServer = server.trim()
+  dedicated = url !== DEFAULT_URL
+  keptServer = ''
+}
+
+export function connectionError(url: string, server: string, previous: string): string {
+  if (!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?(?:\/[^?#\\\s]*)?$/i.test(url) || (url !== DEFAULT_URL && server && server !== 'auto'))
+    return t('Set Kana MCP URL to the HTTPS endpoint from your administrator and set the server name to auto. Restart Claude Code.')
+  return previous && previous !== url ? t('The Kana MCP URL changed. Start a new Claude Code session to connect.') : ''
 }
 
 /** The server the pane reads Kana from: the pinned option, the one it kept, else the first serving Kana's client tools. */
 export async function serverName(P: Port): Promise<string> {
+  // A dedicated installation must never probe another connection with a workspace ID.
+  if (dedicated) {
+    // The host resolves the manifest key even when it has deduplicated the URL.
+    const own = await P.connectKana()
+    if (!own) throw new Error(t('In /mcp, check the Kana plugin URL and sign in. Then run /kana setup again.'))
+    await P.state.server.set(() => own)
+    return own
+  }
   if (configuredServer && configuredServer !== 'auto') return configuredServer
   const known = await P.state.server.get()
   if (known) return known
@@ -209,6 +232,7 @@ export const draftId = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy
   (c === 'x' ? Math.floor(Math.random() * 16) : 8 + Math.floor(Math.random() * 4)).toString(16))
 
 export function webOrigin(server: string): string {
+  if (dedicated) return ''
   const name = configuredServer && configuredServer !== 'auto' ? configuredServer : server
   if (/^kana[-_]stg$|^kana[-_]staging$/i.test(name)) return 'https://stg.kanaeru.ai'
   return !name || name === 'kanaeru' || name === 'plugin:kana:kanaeru' || name === 'plugin_kana_kanaeru' ? 'https://app.kanaeru.ai' : ''
@@ -464,6 +488,15 @@ async function step<T>(P: Port, label: string, work: () => Promise<T>): Promise<
     const value = await work()
     return value
   } catch (error) {
+    // A connection can lose its private tools after the card is drawn.
+    const missing = missingPreparation(error instanceof Error ? error.message : String(error))
+    if (missing) {
+      const unavailable = missingTools.get(P) ?? new Set<string>()
+      unavailable.add(missing)
+      missingTools.set(P, unavailable)
+      const other = missing === 'action' ? 'blueprint' : 'action'
+      await P.state.capability.set(old => canPrepare(old, other) ? other : 'web')
+    }
     await P.state.notice.set(() => failure(error))
     return undefined
   } finally {
@@ -1262,21 +1295,36 @@ export async function catchUp(P: Port): Promise<void> {
 
 /** What this connection says about app-only decisions; a read, never a grant. */
 export async function loadCapability(P: Port): Promise<void> {
+  // A reconnect in a fresh mod session creates a new port. A refresh alone
+  // cannot restore a tool that this host just refused on the same port.
+  const availability = async (action: boolean, blueprint: boolean) => {
+    const unavailable = missingTools.get(P)
+    const a = action && !unavailable?.has('action')
+    const b = blueprint && !unavailable?.has('blueprint')
+    await P.state.capability.set(() => a && b ? 'ready' : a ? 'action' : b ? 'blueprint' : 'web')
+  }
   try {
     const answer = await data(P, 'kanaeru_read_app_capabilities', { hostServerTools: true })
     if (answer.humanActionCapability !== 'ready') {
       await P.state.capability.set(() => 'web')
       return
     }
+    if (typeof answer.humanActionPreparationAvailable === 'boolean' || typeof answer.blueprintApprovalPreparationAvailable === 'boolean') {
+      await availability(answer.humanActionPreparationAvailable === true, answer.blueprintApprovalPreparationAvailable === true)
+      return
+    }
   } catch {
-    // Some hosts hide app-only tools. Check each preparation on this connection.
+    // Older connections can only report tools in their public list.
   }
   const server = await serverName(P)
   const tools = await P.tools().catch(() => [])
-  const has = (tool: string) => tools.some(item => serverOfTool(item.name, tool) === server)
+  const has = (tool: string) => tools.some(item => {
+    const listed = serverOfTool(item.name, tool)
+    return listed === server || listed === server.replace(/[^a-zA-Z0-9_-]/g, '_')
+  })
   const action = has('kanaeru_prepare_human_action')
   const blueprint = has('kanaeru_prepare_blueprint_approval')
-  await P.state.capability.set(() => action && blueprint ? 'ready' : action ? 'action' : blueprint ? 'blueprint' : 'web')
+  await availability(action, blueprint)
 }
 
 export function canPrepare(capability: string, kind: 'action' | 'blueprint'): boolean {
@@ -1315,6 +1363,7 @@ async function record(P: Port, { source, action }: DisplayedDecision): Promise<v
     const preparation = await call(P, 'kanaeru_prepare_human_action', asked)
     const widgetActionTicket = readPreparation(preparation, 'kanaeru/humanActionTicket', 'kanaeru-human-action-prepared', asked)
     if (typeof widgetActionTicket !== 'string') return widgetActionTicket
+    if (action.confirmUrl) throw new Error(t('Refresh the review before approving.'))
     return readHumanReceipt(await data(P, 'kanaeru_submit_human_action', { ...asked, widgetActionTicket }), action)
   })
   if (!done) return
@@ -1505,6 +1554,7 @@ async function approve(P: Port, held: KanaBlueprint): Promise<void> {
     const preparation = await call(P, 'kanaeru_prepare_blueprint_approval', asked)
     const widgetBlueprintApprovalTicket = readPreparation(preparation, 'kanaeru/blueprintApprovalTicket', 'kanaeru-blueprint-approval-prepared', asked)
     if (typeof widgetBlueprintApprovalTicket !== 'string') return widgetBlueprintApprovalTicket
+    if (held.confirmUrl) throw new Error(t('Refresh the review before approving.'))
     return readBlueprintApproval(await data(P, 'kanaeru_approve_blueprint', { ...asked, widgetBlueprintApprovalTicket }), held)
   })
   if (version === undefined) return

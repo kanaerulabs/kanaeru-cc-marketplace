@@ -926,13 +926,19 @@ export function humanActionArgs(source: { conversationId: string; kanaSessionId:
  */
 const NOT_CONNECTED = /no connected MCP tool "([^"]+)" on a server named "([^"]+)"/
 
+export function missingPreparation(message: string): 'blueprint' | 'action' | undefined {
+  const tool = NOT_CONNECTED.exec(message)?.[1]
+  if (tool === 'kanaeru_prepare_human_action') return 'action'
+  if (tool === 'kanaeru_prepare_blueprint_approval') return 'blueprint'
+  return undefined
+}
+
 /** The failure the pane shows: a disconnected server says how to reconnect it. */
 export function explainFailure(message: string): string {
   const missing = NOT_CONNECTED.exec(message)
   if (!missing) return message
   const [, tool, server] = missing
-  if (tool === 'kanaeru_prepare_human_action' || tool === 'kanaeru_prepare_blueprint_approval')
-    return t('Open this workspace in Kana to review. Then run /kana refresh.')
+  if (missingPreparation(message)) return t('Nothing was approved. Review this in Kana, then refresh.')
   return t('{0} does not give this session {1}. Update that Kana server, then choose it in /mcp and press Re-authenticate (or start a new session).', server, tool)
 }
 

@@ -144,7 +144,9 @@ Orca のターミナルで Matrix テーマを使った例です。送信後に�
 
 ## [承認](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#承認)
 
-セッションを開き、質問、タスク、Blueprint の内容を確認します。**Review in Kana** が表示された場合は、同じアカウントで Kana を開いて最新の内容を確認し、ペインを更新します。専用サーバーの場合は組織のアプリを使います。リンクを開いただけでは承認されません。
+**Waiting on you**（あなたの対応待ち）で **Review Architecture** などを押すと、対象の Blueprint が直接開きます。名前と版を確認してください。開いただけでは承認されません。**Back to the session** で元のセッションに戻れます。
+
+**Review in Kana** が表示された場合は、同じアカウントで Kana を開いて最新の内容を確認し、ペインを更新します。専用サーバーの場合は組織のアプリを使います。リンクを開いただけでは承認されません。
 
 承認ボタンがある場合は押して対象の版を確認し、ペインの専用リンクを開きます。同じアカウントでサインインし、10分以内にブラウザーで承認を完了します。ペインに戻り **Refresh** を押します。期限が切れたらリンクを再発行してください。リンクは他の人に共有しないでください。
 
@@ -159,9 +161,20 @@ Orca のターミナルで Matrix テーマを使った例です。送信後に�
 
 ## [接続とプライバシー](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#接続とプライバシー)
 
-専用の環境では、管理者に HTTPS の MCP URL をパスも含めて確認してください。`claude mcp add --scope user --transport http my-kana <client-endpoint>` の末尾をその URL に置き換えて実行します。`/mcp` でサインインし、プラグイン設定でサーバー名を `my-kana` にします。送信前に `/kana setup` で確認してください。接続先を公開しないでください。
+標準の接続先は `https://api.kanaeru.ai/mcp/client` です。専用サーバーを使う場合は、パスを含む HTTPS の URL を管理者に確認し、公開しないでください。Claude Code はプラグインの読み込み前に接続することがあります。保存前に接続先を確認し、認証情報、クエリ、フラグメントは含めないでください。
 
-Claude Code は最後のワークスペースと最近の会話の一部をローカルに保存します。ペインは定期的に更新を取得します。信頼できるプラグインとワークスペースのみを使ってください。
+**インストール済みの場合**は `/plugin` で Kana の設定を開き、**Kana MCP URL** に専用の URL を入力します。**Existing MCP server name** は `auto` のままにします。登録済みの接続を使う場合は URL を標準のままにして、接続名を指定します。
+
+**初めてインストールする場合**は、環境変数 `KANA_MCP_URL` に接続先を設定してから次のコマンドを実行します。
+
+```sh
+claude plugin marketplace add kanaerulabs/kanaeru-cc-marketplace
+claude plugin install kana@kanaeru-cc-marketplace --config mcp_url="${KANA_MCP_URL:?Set KANA_MCP_URL first}" --config server=auto
+```
+
+Claude Code を再起動し、`/mcp` で接続先を確認してサインインします。次に `/kana setup` を実行します。専用の URL を設定した場合、ペインはその接続だけを使い、ワークスペースと翻訳の共有キャッシュを使いません。
+
+標準の URL を使う場合、Claude Code は最後のワークスペースと最近の会話の一部をローカルに保存します。ペインは定期的に更新を取得します。信頼できるプラグインとワークスペースのみを使ってください。
 
 ### [ローカルでの処理](https://github.com/kanaerulabs/kanaeru-cc-marketplace/blob/main/README.ja.md#ローカルでの処理)
 

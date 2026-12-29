@@ -8,6 +8,8 @@ Choose where you work and where Kana runs independently. For example, open Claud
 
 ## Get started
 
+**Using a dedicated server?** Follow [Dedicated server](#dedicated-server) first and use your organization’s Kana app for sign-in and machine setup.
+
 1. Accept your Kana invitation and [sign in to Kana](https://app.kanaeru.ai/login). Finish onboarding with the account you plan to use in Claude Code.
 2. [Connect a machine](https://app.kanaeru.ai/machine-connect). For a managed account, read the cloud machine status and wake it if necessary. For a personal machine, follow the setup instructions for your computer. Your Kana session runs on that machine.
 3. In a terminal, install the plugin from the Kanaeru catalog.
@@ -78,9 +80,21 @@ Use `/kana decide` to list pending decisions and `/kana refresh` to reload the c
 
 ## Connections and privacy
 
-The plugin uses Claude Code’s MCP connection for workspace access. If you use a separate trusted Kana deployment, add its full client endpoint with `claude mcp add --scope user --transport http my-kana <client-endpoint>` and sign in with `/mcp`. Set **Kana MCP server** to the server name in the plugin options. Check the selected server with `/kana setup` before sending a message.
+### Dedicated server
 
-Claude Code keeps the last workspace selection and recent chat excerpts locally. The pane polls the connected server for updates. Optional Japanese translation sends the text in the pane to Claude and uses your Claude allowance. Set **Pane language** to `ja` for Japanese or `en` for English. Review the original before you approve a decision.
+Already using a named connection? Keep the default URL and select its name in **Existing MCP server name**. You do not need to register the same URL twice.
+
+For a new connection, ask your administrator for the complete HTTPS MCP URL, including the path. Keep it private. Never include a password, token, query or fragment. Claude Code can connect before plugins load, so check the URL before saving it. Install the marketplace as above. If your shell already has the address in `KANA_MCP_URL`, install with this command.
+
+```sh
+claude plugin install kana@kanaeru-cc-marketplace --config mcp_url="${KANA_MCP_URL:?Set KANA_MCP_URL first}" --config server=auto
+```
+
+For an existing installation, run `/plugin`, configure Kana, paste the address in **Kana MCP URL** and leave **Existing MCP server name** on `auto`. Restart Claude Code, check the destination in `/mcp` and sign in. Run `/kana setup` and select a workspace. For web actions, use your organization’s Kana app.
+
+A dedicated URL restricts the pane to the plugin connection. The pane skips its shared workspace and translation cache.
+
+With the default URL, Claude Code keeps the last workspace selection and recent chat excerpts locally. The pane polls the connected server for updates. Optional Japanese translation sends the text in the pane to Claude and uses your Claude allowance. Set **Pane language** to `ja` for Japanese or `en` for English. Review the original before you approve a decision.
 
 Mockup Blueprints can run generated HTML in a sandboxed frame in a separate local Chromium profile. Large or unsupported mockups can fall back to an outline. Only open working screens from workspaces you trust. Only install trusted plugins.
 
