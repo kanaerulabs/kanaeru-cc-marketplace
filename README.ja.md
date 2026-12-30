@@ -211,6 +211,8 @@ https://github.com/user-attachments/assets/180393e1-0f84-451a-a049-16df9e6cb063
 
 ### [Claude Desktop](#claude-desktop)
 
+[デスクトップのペインで4件の設計書を承認する · 0:41](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@5481508/media/0.3.6/desktop-review.mp4)
+
 <details>
 <summary>動画を再生 · 1:34</summary>
 

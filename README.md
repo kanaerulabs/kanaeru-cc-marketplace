@@ -211,6 +211,8 @@ https://github.com/user-attachments/assets/180393e1-0f84-451a-a049-16df9e6cb063
 
 ### [Desktop walkthrough](#desktop-walkthrough)
 
+[Watch four Blueprint approvals in the Desktop pane · 0:41](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@5481508/media/0.3.6/desktop-review.mp4)
+
 <details>
 <summary>Watch here · 1:34</summary>
 
