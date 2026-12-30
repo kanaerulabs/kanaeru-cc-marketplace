@@ -224,6 +224,8 @@ https://github.com/user-attachments/assets/eb110b0a-0216-427e-ad16-07ef5e18a0a8
 
 ### [Orca](#orca)
 
+[Check six saved Blueprint approvals in Orca · 0:24](https://cdn.jsdelivr.net/gh/kanaerulabs/kanaeru-cc-marketplace@52f5705/media/0.3.6/orca-review.mp4)
+
 <details>
 <summary>Watch here · 1:28</summary>
 
