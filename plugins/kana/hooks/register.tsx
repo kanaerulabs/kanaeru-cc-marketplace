@@ -132,7 +132,8 @@ const turnAtom = atom({ plugin: 'kana', key: 'turn' } as const, null, { shape: '
 const roundAtom = atom({ plugin: 'kana', key: 'round' } as const, null, { shape: 'round-1' })
 const picksAtom = atom({ plugin: 'kana', key: 'picks' } as const, null, { shape: 'picks-3' })
 const reviewAtom = atom({ plugin: 'kana', key: 'review' } as const, null, { shape: 'review-1' })
-const blueprintAtom = atom({ plugin: 'kana', key: 'blueprint' } as const, null, { shape: 'blueprint-2' })
+// Earlier panes kept an approval digest on outlines. Reopen those views after a reload.
+const blueprintAtom = atom({ plugin: 'kana', key: 'blueprint' } as const, null, { shape: 'blueprint-3' })
 const groupAtom = atom({ plugin: 'kana', key: 'blueprintGroup' } as const, 0)
 const screensAtom = atom({ plugin: 'kana', key: 'screens' } as const, null, { shape: 'screens-3' })
 const showsCardsAtom = atom({ plugin: 'kana', key: 'showsCards' } as const, false)
@@ -1355,7 +1356,7 @@ const PICTURE_MIN_COLUMNS = 50
 /** The pictures of the Blueprint just opened, read once while it still shows and has none: a mockup's screens, or Kana's own picture. */
 async function drawPicture(P: Port, artifactId: string, { drawsPicture, showsScreens }: { drawsPicture: boolean; showsScreens: boolean }): Promise<void> {
   const held = await P.state.blueprint.get()
-  if (!held || held.artifactId !== artifactId || (await P.state.screen.get()) !== 'blueprint') return
+  if (!held || held.summary || held.artifactId !== artifactId || (await P.state.screen.get()) !== 'blueprint') return
   if (held.drawing?.groups.some(group => group.screenId)) return showsScreens ? K.loadScreen(P, drawsPicture) : undefined
   // Kana's own picture leads wherever the surface can draw it; the pane's cards are for where it cannot.
   if (!drawsPicture || !PICTURE_TYPES.includes(held.artifactType) || held.picture || held.pictureNote) return
@@ -2094,9 +2095,9 @@ function blueprintView(
   const isPictured = PICTURE_TYPES.includes(bp.artifactType)
   const drawing = bp.drawing
   const screens = view.screens && view.screens.artifactId === bp.artifactId && view.screens.version === bp.version ? view.screens : null
-  const hasScreens = Boolean(drawing?.groups.some(group => group.screenId))
+  const hasScreens = !bp.summary && Boolean(drawing?.groups.some(group => group.screenId))
   const part = drawing?.groups[Math.min(view.group, drawing.groups.length - 1)]
-  const shown = part?.screenId
+  const shown = hasScreens ? part?.screenId : undefined
   const live = shown ? screens?.live[shown] : undefined
   if (live?.shot && shown) {
     // The words on the picture are drawn into it, so a translation that has landed is a new picture.
@@ -2128,6 +2129,8 @@ function blueprintView(
           sendingLine(els, 'approve-bp-sending', t('Preparing {0} v{1}', say(bp.title), bp.version)) as never
         ) : canApproveBlueprint(bp) ? (
           <Button key={`approve-bp-v${bp.version}-${(bp.digest ?? '').slice(0, 12)}`} label={bp.confirmUrl ? t('Get a new link') : t('Approve v{0}', bp.version)} variant="primary" onPress={act(P => K.approveBlueprint(P, bp, view.selection))} />
+        ) : bp.summary ? (
+          <Text color="warning">{t('Read-only summary. Open the full Blueprint in Kanaeru to approve it.')}</Text>
         ) : bp.status === 'unknown' ? (
           <Text color="warning">{t('Refresh to check approval')}</Text>
         ) : (

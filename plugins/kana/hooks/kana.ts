@@ -1004,7 +1004,7 @@ export function readHumanReceipt(data: Json, action: KanaHumanAction): string {
 // ── Blueprints ─────────────────────────────────────────────────────────────
 
 export function blueprintApprovalArgs(blueprint: KanaBlueprint): Json {
-  if (!blueprint.digest) throw new Error(t('This revision was not displayed with its digest. Reopen it before approving.'))
+  if (blueprint.summary || !blueprint.digest) throw new Error(t('This revision was not displayed with its digest. Reopen it before approving.'))
   return {
     outcomeId: blueprint.outcomeId,
     artifactId: blueprint.artifactId,
@@ -1014,7 +1014,7 @@ export function blueprintApprovalArgs(blueprint: KanaBlueprint): Json {
 }
 
 export function canApproveBlueprint(blueprint: KanaBlueprint): boolean {
-  return blueprint.status === 'pending-review' && blueprint.phase !== 'baseline' && Boolean(blueprint.digest) && blueprint.version > 0
+  return !blueprint.summary && blueprint.status === 'pending-review' && blueprint.phase !== 'baseline' && Boolean(blueprint.digest) && blueprint.version > 0
 }
 
 export function readBlueprintApproval(data: Json, blueprint: KanaBlueprint): number {
@@ -1032,7 +1032,7 @@ export function readBlueprint(data: Json, outcomeId: string, artifactId: string)
     throw new Error(t('Kana opened another Blueprint than the one asked for.'))
   const artifactType = text(blueprint.artifactType)
   const content = typeof blueprint.content === 'string' ? blueprint.content : ''
-  const digest = typeof data.displayedBlueprintDigest === 'string' && DIGEST.test(data.displayedBlueprintDigest) ? data.displayedBlueprintDigest : undefined
+  const digest = data.detail === undefined && content.trim() && typeof data.displayedBlueprintDigest === 'string' && DIGEST.test(data.displayedBlueprintDigest) ? data.displayedBlueprintDigest : undefined
   const title = text(blueprint.title)
   const drawing = drawBlueprint(artifactType, content)
   return {
@@ -1044,6 +1044,7 @@ export function readBlueprint(data: Json, outcomeId: string, artifactId: string)
     status: text(source.status),
     phase: text(source.phase),
     markdown: blueprintMarkdown(artifactType, content),
+    ...(data.detail === 'summary' ? { summary: true as const } : {}),
     ...(drawing ? { drawing } : {}),
     ...(digest ? { digest } : {}),
   }

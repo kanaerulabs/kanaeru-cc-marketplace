@@ -253,6 +253,7 @@ const JA = {
   '‹ Outcomes': '‹ アウトカム',
   'Approve v{0}': 'v{0}を承認',
   'Approved.': '承認済みです。',
+  'Read-only summary. Open the full Blueprint in Kanaeru to approve it.': '読み取り専用の概要です。承認するには、Kanaeruでブループリントの全文を開いてください。',
   'This revision is not awaiting your review.': 'この版はレビュー待ちではありません。',
   "Kana's picture": 'Kanaの図',
   '{0} picture': '{0}の図',

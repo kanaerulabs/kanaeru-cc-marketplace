@@ -387,6 +387,8 @@ export type KanaBlueprint = {
   phase: string
   /** The readable review, Markdown. */
   markdown: string
+  /** A read-only fallback when the complete revision did not fit. */
+  summary?: true
   /** The server's digest of exactly this snapshot, sent with an approval. */
   digest?: string
   picture?: KanaPicture

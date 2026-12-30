@@ -38,6 +38,7 @@ import {
   questionSource,
   matchWorkspaces,
   payload,
+  wordsOf,
   readAnswer,
   readBlueprint,
   readDelivery,
@@ -1603,8 +1604,17 @@ export async function openBlueprint(P: Port, artifactId: string, of?: string): P
   })
 }
 
-async function blueprintSummaryOf(P: Port, outcomeId: string, artifactId: string): Promise<KanaBlueprint> {
-  return readBlueprint(await data(P, 'kanaeru_open_artifact', { outcomeId, artifactId, detail: 'summary' }), outcomeId, artifactId)
+async function blueprintOf(P: Port, outcomeId: string, artifactId: string): Promise<KanaBlueprint> {
+  const tool = 'kanaeru_open_artifact'
+  const ids = { outcomeId, artifactId }
+  const result = await call(P, tool, ids)
+  // Claude Code can replace a large answer with a local path. Never read it.
+  if (!isRecord(result.structuredContent) &&
+      /^(?:Error: result (?:\([\d,]+ characters\) )?exceeds maximum allowed tokens|<persisted-output>\s*Output too large)/i.test(wordsOf(result))) {
+    const summary = await data(P, tool, { ...ids, detail: 'summary' })
+    return readBlueprint({ ...summary, detail: 'summary' }, outcomeId, artifactId)
+  }
+  return readBlueprint(payload(result, tool), outcomeId, artifactId)
 }
 
 async function readAndShow(P: Port, read: { artifactId: string }, of?: string): Promise<void> {
@@ -1620,10 +1630,8 @@ async function readAndShow(P: Port, read: { artifactId: string }, of?: string): 
   await P.state.showsCards.set(() => false)
   await P.state.zoom.set(() => 1)
   const opened = await step(P, t('Opening the Blueprint'), async () => {
-    // A mockup's prototype source alone outgrows what Claude Code accepts from a
-    // tool; the summary leaves it out and keeps the digest.
     try {
-      return await blueprintSummaryOf(P, outcomeId, artifactId)
+      return await blueprintOf(P, outcomeId, artifactId)
     } catch (error) {
       if (P.openingBlueprint === read) throw error
     }
@@ -1786,7 +1794,7 @@ async function approvalIssue(P: Port, held: KanaBlueprint, selection: KanaSelect
 // A lost receipt does not tell us if the write committed. Read once, never
 // resubmit, and report the current status without attributing it to this click.
 async function checkApproval(P: Port, held: KanaBlueprint, error: unknown) {
-  const saved = await blueprintSummaryOf(P, held.outcomeId, held.artifactId).catch(() => undefined)
+  const saved = await blueprintOf(P, held.outcomeId, held.artifactId).catch(() => undefined)
   if (!saved || !Number.isSafeInteger(saved.version) || saved.version < held.version || !saved.status ||
       (saved.status === 'approved' && saved.version === held.version))
     return { blueprint: { ...held, digest: undefined, status: 'unknown' }, notice: t('Approval status unknown. Refresh to check the saved Blueprint.') }

@@ -139,6 +139,7 @@ The main Claude prompt also accepts `@kana <your message>`. The mod stops that p
 Press **Review Architecture** or another Blueprint in **Waiting on you**. The pane opens that Blueprint directly. Check the title and version. **Back to the session** returns you to Planning or Review. Opening a Blueprint leaves it pending.
 
 - **Blueprints** — Check the title and version, then press **Approve** once. If your server supports in-pane Blueprint approvals, Kana records that revision under your signed-in account and shows **Approved**. Execution stays pending.
+- **Read-only summary** — Claude Code could only load part of this Blueprint. Open the full revision in Kana to review and approve it. A summary cannot be approved.
 - **Roadmap, Vision, task reviews and execution** — Follow the private confirmation link and confirm in your browser with the same account. Check the runtime before approving execution, which can start work.
 - **Local delivery and Retro** — Open the same Outcome in the Kana web app. Review the delivery and sign off there. Choose **Start retrospective** to start Retro, or **Finish outcome** if the Outcome skips Retro. The pane cannot sign off local delivery or start Retro.
 
