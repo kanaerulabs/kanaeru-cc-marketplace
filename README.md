@@ -159,6 +159,10 @@ Use **+ Sources** in a new Vision or **Sources** in an open session. Choose a co
 
 Open Claude Code in any supported terminal. For example, use an Orca terminal tab and select Antigravity on your connected machine. Send a message in the **@kana** field on the right. Antigravity runs the session and Kana’s reply appears beside your Claude conversation.
 
+**Change the runtime for your next message.** Open **Runtime** next to **Sources**, choose a ready runtime and send a message to **@kana**. You keep the same session and history. **Cancel** keeps your current runtime.
+
+You can switch on the current machine during Planning, Review, Refinement, Task Planning, Task Execution, Retro and Koa. Vision also lets you change machines. If Kana is replying, wait for the reply. Select **Runtime · Unavailable** to see why a session can’t switch. If your server doesn’t support switching yet, the pane tells you before you send.
+
 <details>
 <summary>See where your message and Kana’s reply appear</summary>
 

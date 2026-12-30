@@ -66,7 +66,7 @@ export type SourceMenu = {
 }
 export type KanaComposer = ({ unavailable?: string[]; reselect?: boolean } & (
   | { kind: 'new'; titleKey?: string; goalKey?: string; submittedLocale?: string; sources: SourceItem[]; id: string; choices: KanaChoice[]; title: string; goal: string; choice?: number; model?: string }
-  | { kind: 'switch'; conversationId: string; kanaSessionId: string; current: KanaTarget; choices: KanaChoice[]
+  | { kind: 'switch'; conversationId: string; kanaSessionId: string; sessionType: string; current: KanaTarget; choices: KanaChoice[]; switchStatus: 'ready' | 'server' | 'connection' | 'unsupported'
       id: string; canMove: boolean; checking?: boolean; next?: KanaChoice
       handoff?: { sourceRuntimeId: string | null; summary: string; degraded: boolean; accepted?: boolean } }))
 
@@ -201,7 +201,7 @@ export type KanaTurn = {
   messageId?: string
   status: string
   text: string
-  /** Set while the reply cannot be read; such a turn no longer holds the composer. */
+  /** A refused send or unreadable reply no longer holds the composer. */
   error?: string
   /** Local preview until this session returns the sent message. */
   outgoing?: { words: string; afterId?: string }

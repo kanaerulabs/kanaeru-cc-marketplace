@@ -372,7 +372,7 @@ export function machineChoices(context: Json, machineId?: string) {
   if (context.kind === 'workspace-creation-context') {
     for (const item of list(context.targets)) {
       if (!isRecord(item) || !text(item.machineId) || !text(item.runtimeType)) continue
-      if (machineId && context.visionMachineSwitch !== true && item.machineId !== machineId) continue
+      if (machineId && item.machineId !== machineId) continue
       if (item.available !== true || context.eligible !== true) {
         unavailable.push([text(item.machineName), text(item.runtimeType), t('Unavailable')].filter(Boolean).join(' · '))
         continue
@@ -399,9 +399,33 @@ export function machineChoices(context: Json, machineId?: string) {
   return { choices, unavailable }
 }
 
+type Switch = Extract<KanaComposer, { kind: 'switch' }>
+
+/** The same rule gates both the visible control and a pending change at send time. */
+export function runtimeBlock(session: KanaSession, replying: boolean): string {
+  if (!['vision', 'planning', 'review', 'refinement', 'task-planning', 'task-execution', 'retro', 'koa'].includes(session.sessionType))
+    return t('This session cannot change runtimes. Open the main session instead.')
+  if (session.status !== 'active') return t('Choose an active session to change runtimes.')
+  if (replying) return t('Change runtimes after Kana finishes replying.')
+  if (!session.runtime) return t('No saved runtime. Refresh this session or check its machine in Kana.')
+  return ''
+}
+
+function switchChoices(context: Json, session: Pick<Switch, 'sessionType' | 'current'>) {
+  const vision = session.sessionType === 'vision'
+  const canMove = vision && context.visionMachineSwitch === true
+  const types = context.sessionRuntimeSwitch
+  const switchStatus: Switch['switchStatus'] = vision ? 'ready'
+    : !Array.isArray(types) || !types.every(type => typeof type === 'string') ? 'server'
+    : !types.length ? 'connection'
+    : types.includes(session.sessionType) ? 'ready' : 'unsupported'
+  const update = switchStatus === 'ready' ? machineChoices(context, canMove ? undefined : session.current.machineId) : { choices: [], unavailable: [] }
+  return { ...update, canMove, switchStatus }
+}
+
 export function refreshChoices(old: KanaComposer, context: Json): KanaComposer {
-  const update = machineChoices(context, old.kind === 'switch' ? old.current.machineId : undefined)
-  if (old.kind === 'switch') return { ...old, ...update, id: draftId(), canMove: context.visionMachineSwitch === true, checking: false, next: undefined, handoff: undefined }
+  if (old.kind === 'switch') return { ...old, ...switchChoices(context, old), id: draftId(), checking: false, next: undefined, handoff: undefined }
+  const update = machineChoices(context)
   if (old.submittedLocale) return old
   if (old.choice === undefined) return { ...old, ...update }
   const previous = old.choices[old.choice]
@@ -422,22 +446,19 @@ export async function recheck(P: Port, draft: KanaComposer): Promise<void> {
   })
 }
 
-export async function pickTarget(P: Port, title: string, session?: Scope & { kanaSessionId: string; current: KanaTarget }): Promise<void> {
+export async function pickTarget(P: Port, title: string, session?: Pick<Switch, 'conversationId' | 'kanaSessionId' | 'sessionType' | 'current'>): Promise<void> {
   await P.state.sources.set(() => null)
   await step(P, t('Reading machines'), async () => {
     const context = await data(P, 'kanaeru_get_workspace_creation_context')
-    const { choices, unavailable } = machineChoices(context, session?.current.machineId)
     if (session && !(await isCurrent(P, session))) return
     await P.state.notice.set(() => '')
     await P.state.composer.set(() => session
-      ? { kind: 'switch', ...session, choices, unavailable, id: draftId(), canMove: context.visionMachineSwitch === true }
-      : { kind: 'new', sources: [], id: draftId(), title, goal: '', choices, unavailable })
+      ? { kind: 'switch', ...session, ...switchChoices(context, session), id: draftId() }
+      : { kind: 'new', sources: [], id: draftId(), title, goal: '', ...machineChoices(context) })
   })
 }
 
-type Switch = Extract<KanaComposer, { kind: 'switch' }>
-
-function targetArgs(current: KanaTarget, next: KanaChoice): Json {
+function visionTargetArgs(current: KanaTarget, next: KanaChoice): Json {
   return { previousRuntime: current.runtimeType, expectedMachineId: current.machineId, visionRuntime: next.runtimeType,
     ...(current.machineId !== next.machineId ? { visionMachineId: next.machineId } : {}) }
 }
@@ -445,7 +466,7 @@ function targetArgs(current: KanaTarget, next: KanaChoice): Json {
 export async function selectTarget(P: Port, picker: Switch, next: KanaChoice): Promise<void> {
   const { conversationId, kanaSessionId, current } = picker
   const move = current.machineId !== next.machineId
-  if (!(await isCurrent(P, picker)) || (move && !picker.canMove)) return
+  if (picker.switchStatus !== 'ready' || (move && (!picker.canMove || picker.sessionType !== 'vision')) || !(await isCurrent(P, picker))) return
   const id = draftId()
   const chosen = await P.state.composer.set(old => {
     if (old?.kind !== 'switch' || old.id !== picker.id || old.checking || old.next) return old
@@ -455,7 +476,7 @@ export async function selectTarget(P: Port, picker: Switch, next: KanaChoice): P
   if (!move || chosen?.id !== id) return
   const handoff = await step(P, t('Checking saved work…'), async () => {
     const context = await data(P, 'kanaeru_get_workspace_creation_context', {
-      conversationId, kanaSessionId, ...targetArgs(current, next),
+      conversationId, kanaSessionId, ...visionTargetArgs(current, next),
     })
     const plan = context.handoff
     if (context.visionMachineSwitch !== true || !machineChoices(context).choices.some(item => item.machineId === next.machineId && item.runtimeType === next.runtimeType) ||
@@ -674,6 +695,7 @@ async function dropOldWords(P: Port): Promise<void> {
   await P.state.chat.set(() => null)
   await P.state.review.set(() => null)
   if ((await P.state.screen.get()) !== 'blueprint') await P.state.blueprint.set(() => null)
+  await P.state.turn.set(turn => turn?.status === 'not_sent' ? null : turn)
   await P.state.notice.set(() => '')
   await P.state.busy.set(() => '')
 }
@@ -1054,16 +1076,22 @@ export async function sendDraft(P: Port, session: SessionRef, key: string, value
   })
 }
 
-/** A pending runtime choice applies only to the Vision it was checked against. */
-function runtimeChange(picker: Switch, selection: KanaSelection, session?: KanaSession): Json | string {
+/** A pending runtime choice applies only to the active session it was checked against. */
+function runtimeChange(picker: Switch, selection: KanaSelection, session: KanaSession | undefined, replying: boolean): Json | string {
   if (picker.reselect) return t('The destination changed. Refresh and select a runtime again.')
   if (picker.checking) return t('Checking saved work…')
   if (!picker.next) return {}
   const current = session?.runtime
-  if (!inScope(picker, selection) || !current || session?.sessionType !== 'vision' ||
+  if (picker.switchStatus !== 'ready' || !inScope(picker, selection) || !current || session?.sessionType !== picker.sessionType ||
       current.machineId !== picker.current.machineId || current.runtimeType !== picker.current.runtimeType)
     return t('The destination changed. Refresh and select a runtime again.')
-  const change = targetArgs(current, picker.next)
+  const blocked = runtimeBlock(session, replying)
+  if (blocked) return blocked
+  if (session.sessionType !== 'vision') {
+    if (picker.next.machineId !== current.machineId) return t('The destination changed. Refresh and select a runtime again.')
+    return { previousRuntime: current.runtimeType, expectedMachineId: current.machineId, sessionRuntime: picker.next.runtimeType }
+  }
+  const change = visionTargetArgs(current, picker.next)
   if (picker.next.machineId === current.machineId) return change
   const plan = picker.handoff
   if (!plan || !picker.canMove) return t('The destination changed. Refresh and select a runtime again.')
@@ -1091,16 +1119,21 @@ export async function send(P: Port, message: string, origin?: 'prompt' | (Sessio
   if (target && 'refused' in target) return refuse(target.refused)
   if (origin && origin !== 'prompt' && target?.movedFrom) return refuse(t('This session ended. Choose an active session.'))
   const switchRuntime = origin === 'prompt' || (origin && !origin.followUp)
-  const change = switchRuntime && composer ? runtimeChange(composer, selection, target?.movedFrom ? undefined : target?.session) : {}
+  const change = switchRuntime && composer
+    ? runtimeChange(composer, selection, target?.movedFrom ? undefined : target?.session, !!composer.next && await isReplyComing(P)) : {}
   if (typeof change === 'string') return refuse(change)
   if (target?.movedFrom) await chooseSession(P, target.session.id)
   const base = await claimTurn(P, selection.conversationId, target?.session.id ?? selection.kanaSessionId, words)
   if (!base) return refuse(t('Kana is still replying. Wait for her reply before sending again.'))
   const sent = await step(P, t('Sending to Kana'), async () =>
     readDispatch(await data(P, 'kanaeru_send_message', { conversationId: base.conversationId, kanaSessionId: base.kanaSessionId, message: words, ...change }), base))
-  if (!sent || sent.status === 'not_sent') {
+  if (sent?.status === 'not_sent') {
+    const text = sent.error ?? t('Kana did not take the message.')
+    await releaseTurn(P, base, text)
+    return { isSent: false, text }
+  }
+  if (!sent) {
     await releaseTurn(P, base)
-    if (sent) return refuse(sent.error ?? t('Kana did not take the message.'))
     // The call failed without an answer: the server may still have it, and a
     // send carries no key that would stop a second copy. Show the chat first.
     const why = (await P.state.notice.get()) || t('Kana did not answer.')
@@ -1150,9 +1183,13 @@ async function expireSend(P: Port, base: KanaTurn): Promise<void> {
     held && held.claim === base.claim && held.status === 'sending' && !isInFlight(held, now) ? null : held)
 }
 
-/** Clears the turn only if it is still the one this call claimed. */
-async function releaseTurn(P: Port, base: KanaTurn): Promise<void> {
-  await P.state.turn.set(held => (held?.claim === base.claim ? null : held))
+/** A definite refusal belongs to its turn. The next claim replaces it without
+ * clearing other notices. Never show rejected words as a sent message. */
+async function releaseTurn(P: Port, base: KanaTurn, refusal?: string): Promise<void> {
+  await P.state.turn.set(held => {
+    if (held?.claim !== base.claim) return held
+    return refusal ? { ...base, status: 'not_sent', outgoing: undefined, error: refusal } : null
+  })
 }
 
 /** Puts the call's reply in its claimed turn, and reads or follows it. */
@@ -1321,9 +1358,8 @@ async function sendAnswers(P: Port, held: KanaRound, chosen: KanaPicks): Promise
   const answered = await step(P, t('Sending your answers'), async () =>
     readAnswer(await data(P, 'kanaeru_answer_question_round', answerArgs(held, chosen.picks, clientMessageId, chosen.notes)), held, clientMessageId, base))
   if (!answered || answered.status === 'not_sent') {
-    await releaseTurn(P, base)
     // Nothing was saved: the round and the picks stay for the person to send again.
-    if (answered) await P.state.notice.set(() => answered.error ?? t('Your answers were not sent.'))
+    await releaseTurn(P, base, answered && (answered.error ?? t('Your answers were not sent.')))
     return
   }
   lastAnswered = { messageId: held.messageId, count: lastAnswered.count + 1 }

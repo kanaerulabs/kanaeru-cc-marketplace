@@ -316,7 +316,6 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   const screen = await read($, screenAtom)
   const selection = screen === 'workspaces' || screen === 'home' ? null : await read($, selectionAtom)
   const busy = await read($, busyAtom)
-  const notice = await read($, noticeAtom)
   // Anything held for another workspace or session than the one in view is
   // drawn as absent, however late its read landed.
   const ofSelection = <T extends { conversationId: string; kanaSessionId?: string }>(held: T | null): T | null =>
@@ -329,6 +328,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   const reviewUrl = K.reviewUrl(web, selection)
   const decisionLink = K.canPrepare(capability, 'action') ? undefined : reviewUrl
   const turn = visibleTurn(ofSelection(await read($, turnAtom)), await $.clock.now())
+  const notice = [turn?.status === 'not_sent' && turn.error, await read($, noticeAtom)].filter(Boolean).join('\n')
   const chat = ofSelection(await read($, chatAtom))
   // Kana is working on a reply: a turn this pane started that has not
   // finished, or one of her messages still being written.
@@ -834,6 +834,14 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   const drafts = await read($, draftsAtom)
   const seen = await read($, seenAtom)
   const runtimePicker = (picker: Extract<KanaComposer, { kind: 'switch' }>, current: KanaTarget) => {
+    if (picker.switchStatus !== 'ready') return <Box flexDirection="column">
+      <Text>{picker.switchStatus === 'connection'
+        ? t('This connection cannot switch runtimes. Check your Kana account in /mcp.')
+        : picker.switchStatus === 'unsupported'
+          ? t('This session type does not support switching on this server.')
+          : t('This Kana server needs an update to switch runtimes here. You can keep using the current runtime.')}</Text>
+      {!busy && <Button key="check-runtime" label={t('Check again')} onPress={act(P => K.recheck(P, picker))} />}
+    </Box>
     if (picker.handoff) return <Box flexDirection="column">
       <Text color={picker.handoff.degraded ? 'warning' : undefined}>{picker.handoff.summary}</Text>
       {picker.handoff.degraded && !picker.handoff.accepted &&
@@ -859,14 +867,20 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         </Box>
       ))}
       {!busy && <Button key="check-runtime" label={t('Recheck machines')} onPress={act(P => K.recheck(P, picker))} />}
-      {!picker.canMove && !web && <Text>{t('Open this session in your Kana app to change machines.')}</Text>}
-      {!picker.canMove && web && <Link key="open-session" href={web + '/chat/' + encodeURIComponent(picker.conversationId) + '?sessionId=' + encodeURIComponent(picker.kanaSessionId)} label={t('Change machines in this session in Kana')} />}
+      {picker.sessionType !== 'vision' && <Text dimColor>{t('This session stays on its current machine.')}</Text>}
+      {picker.choices.length === 1 && picker.choices[0]?.machineId === current.machineId && picker.choices[0].runtimeType === current.runtimeType &&
+        <Text dimColor>{t('Only the current runtime is ready. Connect another runtime, then recheck.')}</Text>}
+      {picker.sessionType === 'vision' && !picker.canMove && !web && <Text>{t('Open this session in your Kana app to change machines.')}</Text>}
+      {picker.sessionType === 'vision' && !picker.canMove && web && <Link key="open-session" href={web + '/chat/' + encodeURIComponent(picker.conversationId) + '?sessionId=' + encodeURIComponent(picker.kanaSessionId)} label={t('Change machines in this session in Kana')} />}
       {web && <Link key="wake" href={web + '/machine-connect'} label={t('Wake or connect')} />}
     </Box>
   }
   const runtimeControls = () => {
-    const current = session?.runtime
-    const thread = K.sessionKey(server, selection?.conversationId ?? '', session?.id ?? '')
+    if (!selection || !session || atHome || (screen !== 'steps' && screen !== 'review')) return null
+    const current = session.runtime
+    const working = replying || turn?.status === 'sending'
+    const blocked = K.runtimeBlock(session, working)
+    const thread = K.sessionKey(server, selection.conversationId, session.id)
     const newest = latestReply(chat)
     const unread = newest && seen[thread] !== undefined && seen[thread] !== newest.id
     const jump = act(async P => {
@@ -881,35 +895,39 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       }
       scrollTo('end')
     })
-    const picker = composer && selection && selection.conversationId === composer.conversationId && session?.id === composer.kanaSessionId ? composer : null
-    const targetBar = selection && session && !atHome && (screen === 'steps' || screen === 'review') && current && (
+    const picker = composer && selection.conversationId === composer.conversationId && session.id === composer.kanaSessionId ? composer : null
+    const targetBar = (
       <Box flexDirection="column">
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
           <Text bold>{tr(session.sessionType)}</Text>
-          <Text dimColor>{picker?.next ? picker.next.name + ' · ' + picker.next.runtimeType : [current.runtimeType, current.model].filter(Boolean).join(' · ')}</Text>
-          {current.effort && <Text dimColor>{t('Effort {0}', current.effort)}</Text>}
-          {current.contextPercent !== undefined && <Text dimColor>{t('Context {0}%', current.contextPercent)}</Text>}
-          {session.sessionType === 'vision' && session.status === 'active' && !replying &&
-            <Button key="choose-runtime" label={t('Runtime')} onPress={act(P => K.pickTarget(P, '', {
-              conversationId: selection.conversationId, kanaSessionId: session.id, current,
-            }))} />}
-          <Button key="session-sources" label={t('Sources')} onPress={act(P => K.openSources(P, {
+          {current && <Text dimColor>{picker?.next ? picker.next.name + ' · ' + picker.next.runtimeType : [current.runtimeType, current.model].filter(Boolean).join(' · ')}</Text>}
+          {current?.effort && !picker?.next && <Text dimColor>{t('Effort {0}', current.effort)}</Text>}
+          {current?.contextPercent !== undefined && <Text dimColor>{t('Context {0}%', current.contextPercent)}</Text>}
+          <Button key="choose-runtime" label={!blocked ? t('Runtime') : working ? t('Runtime · Wait for reply') : t('Runtime · Unavailable')}
+            onPress={blocked || !current ? toggleExpanded('runtime-' + thread) : act(P => K.pickTarget(P, '', {
+              conversationId: selection.conversationId, kanaSessionId: session.id, sessionType: session.sessionType, current,
+            }))} />
+          {current && <Button key="session-sources" label={t('Sources')} onPress={act(P => K.openSources(P, {
             conversationId: selection.conversationId, kanaSessionId: session.id,
-          }))} />
+          }))} />}
           {picker && <Button key="cancel-runtime" label={t('Cancel')} onPress={cancel} />}
         </Box>
-        {picker && runtimePicker(picker, current)}
+        {blocked && expanded.includes('runtime-' + thread) && <Box flexDirection="column">
+          <Text dimColor>{blocked}</Text>
+          {!current && !busy && <Button key="runtime-reload" label={t('Refresh')} onPress={act(K.loadSessions)} />}
+        </Box>}
+        {picker && !blocked && current && runtimePicker(picker, current)}
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
           {newest && <Button key="latest" label={unread ? t('New reply ↓') : t('Latest')} variant={unread ? 'primary' : undefined} onPress={jump} />}
           {web && <Button key="files-toggle" label={t('Files')} onPress={toggleExpanded('files-' + thread)} />}
         </Box>
         {web && expanded.includes('files-' + thread) && <Link key="files" label={t('Attach files in Kana')} href={web + '/chat/' + encodeURIComponent(selection.conversationId) + '?sessionId=' + encodeURIComponent(session.id)} />}
-        {!isPhone && !replying && turn?.status !== 'sending' && <els.Input key={'kana-message-' + session.id + (drafts['retry-' + thread] ?? '')} label="@kana" value={drafts[thread] ?? ''} placeholder={t('Message Kana directly')} submitLabel={t('send')}
+        {current && !isPhone && !working && <els.Input key={'kana-message-' + session.id + (drafts['retry-' + thread] ?? '')} label="@kana" value={drafts[thread] ?? ''} placeholder={t('Message Kana directly')} submitLabel={t('send')}
           onInput={value => void act(P => P.state.drafts.set(old => ({ ...old, [thread]: value })))()}
           onSubmit={message => void act(P => K.sendDraft(P, {
             conversationId: selection.conversationId, kanaSessionId: session.id,
           }, thread, message))()} />}
-        {picker?.next && !picker.checking && (!picker.handoff?.degraded || picker.handoff.accepted) &&
+        {picker?.next && !blocked && !picker.checking && (!picker.handoff?.degraded || picker.handoff.accepted) &&
           <Text color="warning">{t('Your next message will use {0} on {1} with its default model.', picker.next.runtimeType, picker.next.name)}</Text>}
       </Box>
     )
