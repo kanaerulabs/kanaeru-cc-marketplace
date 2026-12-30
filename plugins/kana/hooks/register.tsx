@@ -195,20 +195,26 @@ async function decisions(P: Port): Promise<string> {
     const map = workspaceMap((await P.state.sessions.get())?.items ?? [])
     for (const sessionId of [...map.shared.map(tab => tab.sessionId), ...map.outcomes.map(outcome => outcome.currentId).filter(Boolean)]) {
       await K.chooseSession(P, sessionId)
-      if (((await P.state.review.get())?.actions ?? []).some(canDecide)) break
+      if (waitingOnYou(await P.state.review.get(), null).length) break
     }
   }
   const review = await P.state.review.get()
   const selection = await P.state.selection.get()
   const held = review && selection && review.conversationId === selection.conversationId && review.kanaSessionId === selection.kanaSessionId ? review : null
   const open = (held?.actions ?? []).filter(canDecide)
-  if (!held || open.length === 0) return t("{0}.\nNothing waits on you to decide right now.", statusLine(selection, held, await P.state.turn.get()))
-  if (!K.canPrepare(await P.state.capability.get(), 'action')) {
+  const blueprints = waitingOnYou(held, null).filter(item => item.kind === 'blueprint').map(item => item.actionLabel)
+  if (held?.partialBlueprints) {
+    const note = t('The Blueprint list is incomplete. Refresh or check the Outcome in Kana.')
+    if (!open.length && !blueprints.length) return note
+    blueprints.push(note)
+  }
+  if (!held || (!open.length && !blueprints.length)) return t("{0}.\nNothing waits on you to decide right now.", statusLine(selection, held, await P.state.turn.get()))
+  if (open.length && !K.canPrepare(await P.state.capability.get(), 'action')) {
     const link = K.reviewUrl(K.webOrigin(await K.serverName(P)), held)
-    return [open.map(action => decisionTitle(action.title, say)).join('\n'), t('Open this workspace in Kana to review. Then run /kana refresh.'), link].filter(Boolean).join('\n')
+    return [...blueprints, open.map(action => decisionTitle(action.title, say)).join('\n'), t('Open this workspace in Kana to review. Then run /kana refresh.'), link].filter(Boolean).join('\n')
   }
   const list = open.map((action, index) => `${index + 1}. ${decisionTitle(action.title, say)} [${tr(action.buttonLabel)}]\n${sayMarkdown(action.review.slice(0, 4_000))}`).join('\n\n')
-  return t("Waiting on you:\n\n{0}\n\nOpen the Kana pane to review and approve.", list)
+  return t("Waiting on you:\n\n{0}\n\nOpen the Kana pane to review and approve.", [...blueprints, list].filter(Boolean).join('\n\n'))
 }
 
 function guideRows() {
@@ -544,6 +550,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         )}
         {busy ? <Progress label={busy} /> : null}
         {notice ? <Text color="warning">{notice}</Text> : null}
+        {review?.partialBlueprints && !busy && <Text color="warning">{t('The Blueprint list is incomplete. Refresh or check the Outcome in Kana.')}</Text>}
       </Box>
     )
     return header
@@ -1470,7 +1477,8 @@ function translatedNote(els: Els, key: string, original: string): unknown {
 /** One decision on its own card: the press sits by its title, what it approves under it. */
 function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, index: number, decisionLink?: string): unknown {
   const { Box, Text, Button, Markdown, Link } = els
-  if (!canDecide(action)) {
+  const messageId = review.messageId
+  if (!messageId || !canDecide(action)) {
     return (
       <Box key={`a-${action.action}-${action.targetId}`} flexDirection="column">
         <Text>
@@ -1490,7 +1498,7 @@ function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, ind
         {decisionLink !== undefined ? browserReview(els, decisionLink, key) : inFlight.includes(key)
           ? (sendingLine(els, `${key}-sending`, t('Preparing: {0}', tr(action.buttonLabel))) as never)
           : <Button key={key} label={action.confirmUrl ? t('Get a new link') : tr(action.buttonLabel)} variant="primary"
-              onPress={act(P => K.decide(P, { source: { conversationId: review.conversationId, kanaSessionId: review.kanaSessionId, messageId: review.messageId }, action }))} />}
+              onPress={act(P => K.decide(P, { source: { conversationId: review.conversationId, kanaSessionId: review.kanaSessionId, messageId }, action }))} />}
       </Box>
       {action.confirmUrl && <Link key={'confirm-' + key} href={action.confirmUrl} label={t('Review and confirm in your browser')} />}
       {decisionLink === undefined && <Text dimColor>{action.confirmUrl ? t('Nothing recorded yet. Refresh after confirming.') : t('Review the details before approving.')}</Text>}
@@ -1993,7 +2001,7 @@ function overviewView(els: Els, view: {
       {(review || view.hasRound) && (
         <Box key="waiting-list" flexDirection="column" gap={1}>
           <Text bold>{t('Waiting on you')}{count ? ` (${count})` : ''}</Text>
-          {count === 0 && <Text dimColor>{t('Nothing waits on you right now.')}</Text>}
+          {count === 0 && !review?.partialBlueprints && <Text dimColor>{t('Nothing waits on you right now.')}</Text>}
           {view.round as never}
           {rows.map(item => (
             <Box key={`wait-${item.key}`} flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
@@ -2009,7 +2017,7 @@ function overviewView(els: Els, view: {
       {review && (
         <Box key="blueprints" flexDirection="column">
           <Text bold>{t('Blueprints ({0})', review.blueprints.length)}</Text>
-          {review.blueprints.length === 0 && <Text dimColor>{t("Kana's newest reply names no Blueprint.")}</Text>}
+          {!review.partialBlueprints && review.blueprints.length === 0 && <Text dimColor>{t("Kana's newest reply names no Blueprint.")}</Text>}
           {byWaiting(review.blueprints).map(bp => blueprintRow(els, bp, view.openBlueprint) as never)}
         </Box>
       )}

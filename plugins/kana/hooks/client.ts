@@ -54,6 +54,7 @@ import {
   missingPreparation,
   readResponse,
   readReview,
+  readOutcomeBlueprints,
   readRound,
   readOverviewOutcomes,
   readSessions,
@@ -161,6 +162,9 @@ let configuredServer = ''
 let followGeneration = 0
 /** A new read or an approval supersedes an earlier decision read. */
 let reviewGeneration = 0
+/** Separate polls can read the same review. Only the newest list may update its rows. */
+let blueprintListGeneration = 0
+let lastBlueprintList = 0
 /** The reply this module copy's live follow loop reads; a reload starts with none. */
 let following: string | undefined
 /** Bumped to stop the live chat loop; a session change or a new loop does it. */
@@ -986,6 +990,8 @@ export async function startLiveChat(P: Port): Promise<void> {
   if (liveRunning || !(await isReplyComing(P))) return
   liveRunning = true
   const generation = ++liveGeneration
+  let ticks = 0
+  let readingBlueprints = false
   let failures = 0
   const tick = async () => {
     if (generation !== liveGeneration) return
@@ -998,7 +1004,17 @@ export async function startLiveChat(P: Port): Promise<void> {
       // started elsewhere only has this live loop.
       const followed = needsFollow(await P.state.turn.get())
       await loadChat(P, true)
-      if (!followed && generation === liveGeneration && !(await isReplyComing(P))) await catchUpReview(P)
+      if (generation !== liveGeneration) return
+      if (!(await isReplyComing(P))) {
+        if (!followed) await catchUpReview(P)
+      } else if (++ticks % 3 === 0 && !readingBlueprints) {
+        // Check the list every third tick without holding up the live reply.
+        const screen = await P.state.screen.get()
+        if (generation === liveGeneration && (screen === 'steps' || screen === 'review')) {
+          readingBlueprints = true
+          void loadOutcomeBlueprints(P, reviewGeneration).catch(() => undefined).finally(() => { readingBlueprints = false })
+        }
+      }
       failures = 0
     } catch {
       failures += 1
@@ -1320,15 +1336,55 @@ async function sendAnswers(P: Port, held: KanaRound, chosen: KanaPicks): Promise
 
 // ── Decisions ──────────────────────────────────────────────────────────────
 
-/** Reads the decisions the newest reply carries; when the Overview or the Blueprints open. */
-export async function loadReview(P: Port, quiet = false): Promise<void> {
+// Contextual replies and artifact polls both carry Blueprint rows. Take the
+// newest successful rows, but keep reply actions bound to their actual message.
+async function publishReview(P: Port, generation: number, listGeneration: number, next: KanaReview): Promise<void> {
+  await P.state.review.set(held => {
+    if (generation !== reviewGeneration) return held
+    const same = held && inScope(next, held) && held.outcomeId === next.outcomeId ? held : null
+    const review = next.messageId ? next : same ?? next
+    if (same && listGeneration < lastBlueprintList)
+      return { ...review, blueprints: same.blueprints, partialBlueprints: same.partialBlueprints }
+    if (!next.partialBlueprints || next.messageId) lastBlueprintList = listGeneration
+    // Keep omitted rows until a full artifact list confirms which ones remain.
+    const missing = next.partialBlueprints && same
+      ? same.blueprints.filter(old => !next.blueprints.some(row => row.artifactId === old.artifactId))
+      : []
+    return { ...review, blueprints: [...next.blueprints, ...missing], partialBlueprints: next.partialBlueprints }
+  })
+}
+
+// A Blueprint belongs to an Outcome. Only reply-bound actions require a completed message.
+async function loadOutcomeBlueprints(P: Port, generation: number): Promise<void> {
+  const selection = await P.state.selection.get()
+  if (!selection?.kanaSessionId || !selection.outcomeId || generation !== reviewGeneration) return
+  const { conversationId, kanaSessionId, outcomeId } = selection
+  // A shared session can mention other Outcomes through gaps and decisions.
+  // Only the session listing establishes which Outcome's rows belong here.
+  const cached = await P.state.sessions.get()
+  const sessions = cached?.conversationId === conversationId ? cached
+    : readSessions(await data(P, 'kanaeru_list_sessions', { conversationId, includeSteps: false }), conversationId, await P.now())
+  if (generation !== reviewGeneration || sessions.items.find(item => item.id === kanaSessionId)?.outcomeId !== outcomeId) return
+  const listGeneration = ++blueprintListGeneration
+  const blueprints = await data(P, 'kanaeru_list_artifacts', { outcomeId })
+    .then(result => readOutcomeBlueprints(result, outcomeId)).catch(() => undefined)
+  const readAt = await P.now()
+  const current = await P.state.selection.get()
+  if (!inScope(selection, current) || current?.outcomeId !== outcomeId || generation !== reviewGeneration) return
+  await publishReview(P, generation, listGeneration, {
+    conversationId, kanaSessionId, outcomeId, blueprints: blueprints ?? [], partialBlueprints: !blueprints,
+    actions: [], gates: [], quizRequired: false, readAt,
+  })
+}
+
+export async function loadReview(P: Port): Promise<void> {
   const generation = ++reviewGeneration
   const selection = await P.state.selection.get()
   if (!selection?.kanaSessionId) return
   if (!(await selectedChat(P))) await loadChat(P)
   const reply = latestReply(await selectedChat(P))
   if (!reply) {
-    if (!quiet) await P.state.notice.set(() => t('Kana has not replied in this session yet, so there is nothing to decide.'))
+    if (selection.outcomeId) await step(P, t('Reading decisions'), () => loadOutcomeBlueprints(P, generation))
     return
   }
   const source = { conversationId: selection.conversationId, kanaSessionId: selection.kanaSessionId, messageId: reply.id }
@@ -1337,21 +1393,26 @@ export async function loadReview(P: Port, quiet = false): Promise<void> {
     await loadCapability(P)
     if (generation !== reviewGeneration || !(await isCurrent(P, source))) return
     const args = paneRequest(P, source)
-    const read_ = readReview(await data(P, 'kanaeru_get_contextual_ui', args), source, await P.now())
+    const listGeneration = ++blueprintListGeneration
+    const context = await data(P, 'kanaeru_get_contextual_ui', args)
+    const read_ = readReview(context, source, await P.now())
     if (!(await isCurrent(P, source)) || generation !== reviewGeneration) return
-    await P.state.review.set(() => ({ ...source, ...read_ }))
-    if (read_.outcomeId && !selection.outcomeId)
+    const partialBlueprints = Boolean(context.outcomeId && isRecord(context.omitted) && Number(context.omitted.blueprints) > 0)
+    await publishReview(P, generation, listGeneration, { ...source, ...read_, partialBlueprints })
+    if (context.outcomeId && read_.outcomeId && !selection.outcomeId)
       await P.state.selection.set(held => (held && inScope(source, held) ? { ...held, outcomeId: read_.outcomeId!, ...(read_.outcomeName ? { outcomeName: read_.outcomeName } : {}) } : held))
+    // A completed reply includes at most 20 filled artifacts. The next pending
+    // revision can be outside that window even when the reply has other actions.
+    if (partialBlueprints) await loadOutcomeBlueprints(P, generation)
   })
 }
 
 /**
- * The Overview's reads: the decisions Kana's newest reply carries, then the
- * Outcome's delivery for its phase and task progress. Quiet: a session Kana
- * has not answered yet, or one with no Outcome, is simply shown as such.
+ * Read the Outcome's Blueprints and any decisions in the newest reply, then
+ * the delivery phase and task progress.
  */
 export async function loadOverview(P: Port): Promise<void> {
-  await loadReview(P, true)
+  await loadReview(P)
   const selection = await P.state.selection.get()
   const review = await P.state.review.get()
   if (!selection) return
@@ -1380,7 +1441,9 @@ async function catchUpReview(P: Port): Promise<void> {
   const selection = await P.state.selection.get()
   const review = await P.state.review.get()
   const reply = latestReply(await selectedChat(P))
-  if (!selection || !reply) return
+  if (!selection) return
+  if (!reply || (review?.messageId === reply.id && review.partialBlueprints))
+    return loadOutcomeBlueprints(P, generation).catch(() => undefined)
   // Keep an active confirmation visible until the person refreshes it.
   if (review && inScope(scopeOf(selection), review) &&
       (review.messageId === reply.id || review.actions.some(action => action.confirmUrl))) return

@@ -283,16 +283,17 @@ export type KanaBlueprintRow = {
   phase?: string
 }
 
-/** The decisions Kana's latest reply carries for its Outcome. */
+/** An Outcome can have Blueprints before a reply supplies its message-bound decisions. */
 export type KanaReview = {
   conversationId: string
   kanaSessionId: string
-  messageId: string
+  messageId?: string
   outcomeId?: string
   outcomeName?: string
   phase?: string
   actions: KanaHumanAction[]
   blueprints: KanaBlueprintRow[]
+  partialBlueprints?: boolean
   gates: string[]
   quizRequired: boolean
   readAt: number

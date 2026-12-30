@@ -828,6 +828,28 @@ function actionReview(item: Json): string {
   return lines.join('\n').trim()
 }
 
+/** Outcome artifacts can be ready before the first reply that carries a review. */
+export function readOutcomeBlueprints(data: Json, outcomeId: string): KanaBlueprintRow[] {
+  if (data.kind !== 'artifacts' || data.outcomeId !== outcomeId || !Array.isArray(data.artifacts))
+    throw new Error(t('Kana could not load the Blueprints for this Outcome.'))
+  return data.artifacts.filter(isRecord).flatMap(artifact => {
+    if (artifact.outcomeId !== outcomeId || artifact.hasContent !== true || artifact.phase === 'baseline' ||
+        !text(artifact.artifactId) || !text(artifact.artifactType) || !Number.isSafeInteger(artifact.version) || Number(artifact.version) < 1) return []
+    return [blueprintRow(artifact)]
+  })
+}
+
+function blueprintRow(artifact: Json): KanaBlueprintRow {
+  return {
+    artifactId: text(artifact.artifactId),
+    artifactType: text(artifact.artifactType),
+    title: artifactTypeLabel(text(artifact.artifactType)),
+    version: Number(artifact.version) || 0,
+    status: text(artifact.status),
+    ...(text(artifact.phase) ? { phase: text(artifact.phase) } : {}),
+  }
+}
+
 export function readReview(
   data: Json,
   source: { conversationId: string; kanaSessionId: string; messageId: string },
@@ -855,14 +877,7 @@ export function readReview(
     if (raw.type === 'blueprint' && isRecord(raw.artifact)) {
       const artifact = raw.artifact
       if (!text(artifact.artifactId)) continue
-      blueprints.push({
-        artifactId: text(artifact.artifactId),
-        artifactType: text(artifact.artifactType),
-        title: artifactTypeLabel(text(artifact.artifactType)),
-        version: Number(artifact.version) || 0,
-        status: text(artifact.status),
-        ...(text(artifact.phase) ? { phase: text(artifact.phase) } : {}),
-      })
+      blueprints.push(blueprintRow(artifact))
     }
     if (raw.type === 'human-action' && ACTIONS.includes(raw.action as KanaHumanActionKind) && DIGEST.test(String(raw.expectedState))) {
       const policy = isRecord(raw.review) && isRecord((raw.review as Json).workflowPolicy) ? ((raw.review as Json).workflowPolicy as Json) : undefined
