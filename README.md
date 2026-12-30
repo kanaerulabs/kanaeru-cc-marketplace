@@ -24,7 +24,14 @@ claude plugin install kana \
 
 ### [Dedicated server](#dedicated-server)
 
-For a **single-tenant** workspace, sign in through your organization’s Kana app. Ask your administrator for the **full HTTPS MCP URL**, including its path. The app’s sign-in page and the MCP endpoint have different addresses.
+For a **single-tenant** workspace, take your Kana web address, remove everything after the hostname and add `/orc/mcp/client`.
+
+| Example | Address |
+| --- | --- |
+| Kana in your browser | `https://team.example.com/login` |
+| **Kana MCP URL** | `https://team.example.com/orc/mcp/client` |
+
+Replace `team.example.com` with your own hostname. If your organization gave you a separate MCP endpoint, use that exact URL instead. [Already installed? Change your server](#change-your-server).
 
 Run this block in a macOS or Linux terminal. At the `Kana MCP URL` prompt, paste the address and press Enter. Check the destination first. Keep it private and leave out credentials, query strings and fragments. See [Connections and privacy](#connections-and-privacy).
 
