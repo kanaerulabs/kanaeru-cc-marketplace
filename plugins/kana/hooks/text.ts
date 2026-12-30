@@ -522,6 +522,8 @@ const JA = {
   'Open the working screens in your browser': '動く画面をブラウザーで開く',
   'send': '送信',
   'Drawing the picture': '図を描画中',
+  'Approval is unavailable on this connection. Refresh the Blueprint and try again.': 'この接続では承認できません。ブループリントを更新して、もう一度お試しください。',
+  'The session changed. Reopen the Blueprint to review it.': 'セッションが変わりました。ブループリントを開き直して確認してください。',
   'The Blueprint changed since you pressed Approve v{0}. Review the revision shown now.': '「v{0}を承認」を押した後にブループリントが変更されました。現在表示されている版を確認してください。',
   'Approving {0} v{1}': '{0} v{1}を承認中',
   '{0} v{1} approved. Execution approval stays separate.': '{0} v{1}を承認しました。実行の承認は別に必要です。',

@@ -130,6 +130,7 @@ export type Port = {
     sending: Cell<string[]>
   }
   paneApprovalAvailable?: boolean
+  openingBlueprint?: { artifactId: string }
   mcp: (server: string, tool: string, args: Json) => Promise<McpResult>
   connectKana: () => Promise<string | undefined>
   tools: () => Promise<readonly { name: string }[]>
@@ -1556,12 +1557,18 @@ async function record(P: Port, { source, action }: DisplayedDecision): Promise<v
 /** `of`: the Outcome the Blueprint belongs to, when it is not the one in view (the Outcome tree). */
 export async function openBlueprint(P: Port, artifactId: string, of?: string): Promise<void> {
   await once(P, pressKey.open(artifactId), async () => {
+    const read = { artifactId }
+    P.openingBlueprint = read
+    // A refresh must not replace the receipt with a pending snapshot.
+    const current = await P.state.blueprint.get()
+    if (current?.artifactId === artifactId && (await P.state.sending.get()).includes(pressKey.approval(current))) return
     await loadCapability(P)
-    await readAndShow(P, artifactId, of)
+    if (P.openingBlueprint === read) await readAndShow(P, read, of)
   })
 }
 
-async function readAndShow(P: Port, artifactId: string, of?: string): Promise<void> {
+async function readAndShow(P: Port, read: { artifactId: string }, of?: string): Promise<void> {
+  const { artifactId } = read
   const selection = await P.state.selection.get()
   const held = await P.state.review.get()
   if (!selection) return
@@ -1572,17 +1579,22 @@ async function readAndShow(P: Port, artifactId: string, of?: string): Promise<vo
   await P.state.blueprintGroup.set(() => 0)
   await P.state.showsCards.set(() => false)
   await P.state.zoom.set(() => 1)
-  const opened = await step(P, t('Opening the Blueprint'), async () =>
+  const opened = await step(P, t('Opening the Blueprint'), async () => {
     // A mockup's prototype source alone outgrows what Claude Code accepts from a
     // tool; the summary leaves it out and keeps the digest.
-    readBlueprint(await data(P, 'kanaeru_open_artifact', { outcomeId, artifactId, detail: 'summary' }), outcomeId, artifactId))
-  if (!opened || !(await isCurrent(P, scope))) return
+    try {
+      return readBlueprint(await data(P, 'kanaeru_open_artifact', { outcomeId, artifactId, detail: 'summary' }), outcomeId, artifactId)
+    } catch (error) {
+      if (P.openingBlueprint === read) throw error
+    }
+  })
+  if (!opened || !(await isCurrent(P, scope)) || P.openingBlueprint !== read) return
   // The drawing leads: under it, the text is headings to open.
   await P.state.blueprintSection.set(() => (opened.drawing ? -1 : 0))
-  await P.state.blueprint.set(() => opened)
+  await P.state.blueprint.set(current => P.openingBlueprint === read ? opened : current)
   const from = await P.state.screen.get()
   if (from !== 'blueprint') await P.state.blueprintFrom.set(() => from)
-  await show(P, 'blueprint')
+  if (P.openingBlueprint === read) await show(P, 'blueprint')
 }
 
 const hasScreens = (held: KanaBlueprint) => Boolean(held.drawing?.groups.some(group => group.screenId))
@@ -1703,17 +1715,32 @@ export async function loadPicture(P: Port): Promise<void> {
  * Approves exactly the revision the pressed button displayed. A refresh that
  * loaded a newer revision since refuses the press instead of approving it.
  */
-export async function approveBlueprint(P: Port, held: KanaBlueprint): Promise<void> {
-  if (!canApproveBlueprint(held) || !canPrepare(await P.state.capability.get(), 'blueprint')) return
-  const current = await P.state.blueprint.get()
-  if (!current || current.outcomeId !== held.outcomeId || current.artifactId !== held.artifactId || current.version !== held.version || current.digest !== held.digest) {
-    await P.state.notice.set(() => t('The Blueprint changed since you pressed Approve v{0}. Review the revision shown now.', held.version))
-    return
-  }
-  await once(P, pressKey.approval(held), () => approve(P, held))
+export async function approveBlueprint(P: Port, held: KanaBlueprint, selection: KanaSelection | null): Promise<void> {
+  const pressed = await once(P, pressKey.approval(held), async () => {
+    if (P.openingBlueprint?.artifactId === held.artifactId) P.openingBlueprint = undefined
+    // A reload keeps the card, but the new connection has not reported its capabilities yet.
+    if (P.paneApprovalAvailable === undefined) await loadCapability(P)
+    const issue = await approvalIssue(P, held, selection)
+    if (issue) return P.state.notice.set(() => issue)
+    await approve(P, held, selection)
+  })
+  if (!pressed) await P.state.notice.set(() => t('This decision is already being recorded.'))
 }
 
-async function approve(P: Port, held: KanaBlueprint): Promise<void> {
+async function approvalIssue(P: Port, held: KanaBlueprint, selection: KanaSelection | null): Promise<string | undefined> {
+  if (!canPrepare(await P.state.capability.get(), 'blueprint'))
+    return t('Approval is unavailable on this connection. Refresh the Blueprint and try again.')
+  const selected = await P.state.selection.get()
+  if (!selection || selection.conversationId !== selected?.conversationId || selection.kanaSessionId !== selected.kanaSessionId ||
+      await P.state.screen.get() !== 'blueprint')
+    return t('The session changed. Reopen the Blueprint to review it.')
+  const current = await P.state.blueprint.get()
+  if (!current || !canApproveBlueprint(held) || !canApproveBlueprint(current) || current.outcomeId !== held.outcomeId ||
+      current.artifactId !== held.artifactId || current.version !== held.version || current.digest !== held.digest)
+    return t('The Blueprint changed since you pressed Approve v{0}. Review the revision shown now.', held.version)
+}
+
+async function approve(P: Port, held: KanaBlueprint, selection: KanaSelection | null): Promise<void> {
   reviewGeneration += 1
   const asked = paneRequest(P, blueprintApprovalArgs(held))
   const version = await step(P, t('Preparing {0} v{1}', tr(held.title), held.version), async () => {
@@ -1721,6 +1748,8 @@ async function approve(P: Port, held: KanaBlueprint): Promise<void> {
     const widgetBlueprintApprovalTicket = readPreparation(preparation, 'kanaeru/blueprintApprovalTicket', 'kanaeru-blueprint-approval-prepared', asked)
     if (typeof widgetBlueprintApprovalTicket !== 'string') return widgetBlueprintApprovalTicket
     if (held.confirmUrl || !asked.paneReviews) throw new Error(t('Refresh the review before approving.'))
+    const issue = await approvalIssue(P, held, selection)
+    if (issue) throw new Error(issue)
     return readBlueprintApproval(await data(P, 'kanaeru_approve_blueprint', { ...asked, widgetBlueprintApprovalTicket }), held)
   })
   if (version === undefined) return

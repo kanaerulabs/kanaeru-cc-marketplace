@@ -548,7 +548,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
               session.id === careSplit.careId ? openHere : openSession(careSplit.careId!), 'c')}
           </Box>
         )}
-        {busy ? <Progress label={busy} /> : null}
+        {busy && screen !== 'blueprint' ? <Progress label={busy} /> : null}
         {notice ? <Text color="warning">{notice}</Text> : null}
         {review?.partialBlueprints && !busy && <Text color="warning">{t('The Blueprint list is incomplete. Refresh or check the Outcome in Kana.')}</Text>}
       </Box>
@@ -925,6 +925,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       {header}
       {top as never}
       <Box key="body" overflowY="scroll" flexDirection="column" gap={1}>
+        {busy && screen === 'blueprint' ? <Progress label={busy} /> : null}
         {body as never}
       </Box>
       {outgoingView(els, turn, chat) as never}
@@ -2108,7 +2109,7 @@ function blueprintView(
         {canApproveBlueprint(bp) && view.decisionLink !== undefined ? browserReview(els, view.decisionLink, 'blueprint') : canApproveBlueprint(bp) && inFlight.includes(K.pressKey.approval(bp)) ? (
           sendingLine(els, 'approve-bp-sending', t('Preparing {0} v{1}', say(bp.title), bp.version)) as never
         ) : canApproveBlueprint(bp) ? (
-          <Button key={`approve-bp-v${bp.version}-${(bp.digest ?? '').slice(0, 12)}`} label={bp.confirmUrl ? t('Get a new link') : t('Approve v{0}', bp.version)} variant="primary" onPress={act(P => K.approveBlueprint(P, bp))} />
+          <Button key={`approve-bp-v${bp.version}-${(bp.digest ?? '').slice(0, 12)}`} label={bp.confirmUrl ? t('Get a new link') : t('Approve v{0}', bp.version)} variant="primary" onPress={act(P => K.approveBlueprint(P, bp, view.selection))} />
         ) : (
           <Text dimColor>{bp.status === 'approved' ? t('Approved.') : t('This revision is not awaiting your review.')}</Text>
         )}
