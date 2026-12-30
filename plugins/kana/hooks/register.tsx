@@ -58,7 +58,7 @@ import {
 import { drawingView } from './drawing'
 import { liveScreens } from './live'
 import { wordPicture } from './picture-words'
-import { BROWSERS, browserArgs, screenPage } from './screens'
+import { BROWSERS, browserArgs } from './screens'
 import { isTheme, palette, borderOnAnyGround, codeOnAnyGround, onAnyGround } from './ground'
 import { BACK_TO_JAPANESE, chosenLanguage, decisionTitle, setLanguage, t, tr } from './text'
 import { apart, hasWanted, inOneLanguage, isTranslated, sayHeading, restoreTranslations, say, sayMarkdown, showOriginal, textKey, translateWanted } from './translate'
@@ -1006,7 +1006,7 @@ export const register: Register = (on, options) => {
     await update($, composerAtom, old => old?.kind === 'switch' ? null : old)
     icon = await $.fs.read(`${$.plugin.root}/.claude-plugin/icon.png`, { as: 'bytes' })
       .then(file => file.base64).catch(() => undefined)
-    // This mod's own data folder: the pages and pictures of mockup screens.
+    // Only an explicit request to open screens externally creates an HTML file.
     const screensFolder = async () => {
       const own = (await $.process.hookEnv()).CLAUDE_PLUGIN_DATA
       return own ? `${own}/screens` : undefined
@@ -1015,11 +1015,8 @@ export const register: Register = (on, options) => {
       open: async () => {
         const found = await Promise.all(BROWSERS.map(path => $.fs.stat(path).then(() => path, () => undefined)))
         const browser = found.find(Boolean)
-        const folder = await screensFolder()
-        if (!browser || !folder) return undefined
-        // A profile of its own per browser: two sessions sharing one would wait on each other.
-        const profile = `${folder}/profile-${await $.clock.now()}-${Math.floor(Math.random() * 1e6)}`
-        const { token } = await $.process.open({ argv: browserArgs(browser, profile), env: { KANA_PROFILE: profile } })
+        if (!browser) return undefined
+        const { token } = await $.process.open({ argv: browserArgs(browser) })
         return {
           send: text => $.process.send({ token, text }),
           receive: async () => {
@@ -1029,11 +1026,6 @@ export const register: Register = (on, options) => {
           // Its input ended, the browser goes, and its shell takes the profile away after it.
           close: () => $.process.end({ token }),
         }
-      },
-      address: async screen => {
-        const folder = await screensFolder()
-        await $.fs.write(`${folder}/${screen.id}.html`, screenPage(screen))
-        return `file://${encodeURI(`${folder}/${screen.id}.html`)}`
       },
       after: (ms, work) => $.clock.after(ms, work),
     })

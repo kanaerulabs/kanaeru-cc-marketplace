@@ -8,12 +8,11 @@
  * `screenPage`, and this module's own code runs beside it in a world its
  * scripts cannot reach.
  *
- * Imports no engine: opening the browser, its pipe and the page's file are
- * the hooks module's.
+ * The hooks module opens the browser and its pipe.
  */
 import type { KanaLive, SketchPart } from '../types'
 import { SCREEN } from './blueprint-draw'
-import { readRows } from './screens'
+import { readRows, screenPage } from './screens'
 import type { Screen } from './screens'
 import { isRecord } from './steps'
 
@@ -26,8 +25,6 @@ export type Pipe = {
 export type LiveEngine = {
   /** Undefined where this computer has no browser. */
   open: () => Promise<Pipe | undefined>
-  /** Saves the screen's page and answers with its address. */
-  address: (screen: Screen) => Promise<string>
   /** Runs `work` after `ms` unless taken back. */
   after: (ms: number, work: () => void) => { cancel: () => void }
 }
@@ -218,10 +215,15 @@ export function liveScreens(engine: LiveEngine) {
       if (!pipe) return undefined
       browser = { pipe, call: talk(pipe, engine.after) }
     }
-    const { targetId } = await browser.call('Target.createTarget', { url: await engine.address(screen) })
+    const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
     const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
     const page: Page = { session: String(sessionId), context: 0, height: 0, shown: SCREEN.height }
     await resize(page, SCREEN.height)
+    // Keep private HTML off disk and out of URLs. Send the sandboxed document over the existing pipe.
+    const { frameTree } = await browser.call('Page.getFrameTree', {}, page.session)
+    if (!isRecord(frameTree) || !isRecord(frameTree.frame) || typeof frameTree.frame.id !== 'string')
+      throw new Error('the browser did not open a blank page')
+    await browser.call('Page.setDocumentContent', { frameId: frameTree.frame.id, html: screenPage(screen) }, page.session)
     await settle(page)
     pages.set(screen.id, page)
     return page

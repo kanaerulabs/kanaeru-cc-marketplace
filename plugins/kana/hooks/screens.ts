@@ -188,12 +188,16 @@ buttons.forEach((b,i)=>b.addEventListener('click',()=>show(i)));show(0)
  * one the engine holds, and takes the throwaway profile away once the browser
  * has gone, also when a reload ends it.
  */
-export const browserArgs = (browser: string, profile: string): string[] => [
-  '/bin/sh', '-c', 'trap : HUP INT TERM; "$0" "$@" 3<&0 4>&1 >/dev/null 2>&1; /bin/rm -rf "${KANA_PROFILE:?}"',
+export const browserArgs = (browser: string): string[] => [
+  '/bin/sh', '-c', `umask 077
+profile=$(/usr/bin/mktemp -d /tmp/kana-preview.XXXXXXXX) || exit 1
+trap '/bin/rm -rf "$profile"' EXIT
+trap : HUP INT TERM
+"$0" "--user-data-dir=$profile" "$@" 3<&0 4>&1 >/dev/null 2>&1`,
   browser, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-extensions', '--disable-background-networking',
   // A sandboxed frame in a process of its own is out of reach of the page's own session (2026-12-25).
   '--disable-features=IsolateSandboxedIframes',
-  '--host-resolver-rules=MAP * ~NOTFOUND', `--user-data-dir=${profile}`, '--remote-debugging-pipe', `--window-size=${SCREEN.width},${SCREEN.height}`, 'about:blank',
+  '--host-resolver-rules=MAP * ~NOTFOUND', '--remote-debugging-pipe', `--window-size=${SCREEN.width},${SCREEN.height}`, 'about:blank',
 ]
 
 /** Where Chrome or its kin stands on a Mac. */

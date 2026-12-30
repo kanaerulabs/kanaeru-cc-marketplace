@@ -66,11 +66,13 @@ Claude Code can connect before the plugin loads. A dedicated URL keeps the pane 
 
 The mod registers the Kana command and handles messages that start with `@kana`. It sends the message and the selected workspace and session identifiers through Claude Code’s configured Kana MCP connection. It reads sessions, questions, reviews, and sources from that connection. Source searches send your query or URL to Kana. You choose when to start Vision, attach a source, answer a question or prepare a decision. The mod filters decision tools to keep those actions under your control. It reads the terminal draft after a successful send so it can clear the delivered message.
 
-For interactive mockups, the mod looks for a local Chromium browser. It writes HTML previews in the plugin data folder and starts a local browser process through `/bin/sh`. It uses the browser’s debugging pipe to show the preview and relay interactions. On macOS, `/usr/bin/open` opens an HTML preview. When the browser exits, `/bin/rm` removes its temporary profile. The pane reads its icon from the PNG included in the plugin. Use the web app for account setup, provider authorization and machine administration.
+For in-pane mockups, the plugin sends HTML directly to a sandboxed frame in local Chromium through a private pipe. It creates no HTML file. The launcher uses `/bin/sh` and `/usr/bin/mktemp` to create a private temporary profile and removes it with `/bin/rm` when the browser exits.
+
+On macOS, choosing **Open the working screens in your browser** saves an HTML copy in the plugin data folder and opens it with `/usr/bin/open`. That copy stays on disk. Updating also leaves files saved by older versions in place. The pane reads its icon from the included PNG. Use the web app for account setup, provider authorization and machine administration.
 
 #### [When the pane calls tools](#when-the-pane-calls-tools)
 
-These tools use the selected Kana MCP connection. Claude Code handles authentication. The plugin reads the plugin data folder path from the hook environment. The local preview process receives a temporary browser profile path.
+These tools use the selected Kana MCP connection. Claude Code handles authentication. The plugin reads the plugin data folder path from the hook environment. The local preview process creates its own temporary browser profile.
 
 | Trigger | MCP calls |
 | --- | --- |
