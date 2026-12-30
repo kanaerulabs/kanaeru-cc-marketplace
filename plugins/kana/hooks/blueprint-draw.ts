@@ -213,6 +213,11 @@ function apiGroups(data: Json): DrawnGroup[] {
   ]
 }
 
+/** The offline viewer cannot load the remote iframe in a URL prototype. */
+export function isUrlPrototype(html: unknown): boolean {
+  return typeof html === 'string' && /<iframe\b[^<>]*?\ssrc\s*=\s*["']?https?:\/\//i.test(html)
+}
+
 function screenGroups(data: Json): DrawnGroup[] {
   return list(data.screens).filter(isRecord).map((screen, at) => {
     const percent = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : undefined)
@@ -221,9 +226,13 @@ function screenGroups(data: Json): DrawnGroup[] {
       const [x, y, w, h] = [percent(rect.x), percent(rect.y), percent(rect.width ?? rect.w), percent(rect.height ?? rect.h)]
       return x === undefined || y === undefined || !w || !h ? [] : [{ title: shown(marker.label) || t('Region'), change: text(marker.changeType), x, y, w, h }]
     })
+    const remote = isUrlPrototype(screen.htmlContent)
+    const about = firstSentence(text(screen.description) || text(screen.layoutSpec))
+    const notice = remote ? t('Open this Blueprint in Kana to use the live prototype.') : ''
     return {
-      title: shown(screen.name) || shown(screen.title) || t('Untitled screen'), layout: 'screen' as const, screenId: text(screen.id) || `screen-${at + 1}`, regions,
-      cards: [card({ title: firstSentence(text(screen.description) || text(screen.layoutSpec)), change: text(screen.changeType) })].filter(item => item.title),
+      title: shown(screen.name) || shown(screen.title) || t('Untitled screen'), layout: 'screen' as const, regions,
+      screenId: remote ? undefined : text(screen.id) || `screen-${at + 1}`,
+      cards: [card({ title: [notice, about].filter(Boolean).join(' '), change: text(screen.changeType) })].filter(item => item.title),
     }
   })
 }

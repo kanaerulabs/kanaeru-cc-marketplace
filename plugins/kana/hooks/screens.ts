@@ -10,24 +10,68 @@
  * Pure: the engine calls that read, write and run are the hooks module's.
  */
 import type { SketchPart, SketchRow } from '../types'
-import { SCREEN } from './blueprint-draw'
-import { isRecord, list, text } from './steps'
+import { isUrlPrototype, SCREEN } from './blueprint-draw'
+import { isRecord, list, text, type Json } from './steps'
 
 export type Screen = { id: string; title: string; html: string }
 
 /** Screens pictured of one Blueprint; the rest keep their outline. */
 export const MOST_SCREENS = 12
 
-export function readScreens(content: string): Screen[] {
+const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
+
+async function matchesDigest(value: string, expected: unknown): Promise<boolean> {
+  if (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected)) return false
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') === expected
+}
+
+/** Match the web viewer's private-build-evidence rules inside this standalone plugin. */
+async function screenHtml(screen: Json, meta: Json): Promise<string | undefined> {
+  let html = typeof screen.htmlContent === 'string' ? screen.htmlContent : ''
+  if (!('componentBuild' in screen)) return html
+  const build = screen.componentBuild
+  if (!isRecord(build) || !isRecord(build.source) || !isRecord(build.verification)) return
+  const { source, verification } = build
+  if (!nonempty(build.buildCommand) || !nonempty(verification.command) ||
+    !nonempty(verification.verifiedAt) || !/^\d{4}-\d{2}-\d{2}T/.test(verification.verifiedAt) ||
+    !Number.isFinite(Date.parse(verification.verifiedAt))) return
+
+  if ('embeddedFileIndex' in source) {
+    const index = source.embeddedFileIndex
+    if (Object.keys(source).length !== 1 || 'assetsSha256' in build ||
+      typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) return
+    const file = list(meta.sourceFiles)[index]
+    if (!isRecord(file) || !nonempty(file.content) || file.content !== html || file.sha256 !== build.htmlSha256) return
+  } else if (!nonempty(source.repository) || !nonempty(source.entrypoint) ||
+    typeof source.revision !== 'string' || !/^[a-f0-9]{40}$/i.test(source.revision)) return
+
+  if ('assetsSha256' in build) {
+    const key = build.assetsSha256
+    if (typeof key !== 'string' || !isRecord(meta.componentAssets) || !Object.hasOwn(meta.componentAssets, key)) return
+    const assets = meta.componentAssets[key]
+    if (typeof assets !== 'string' || !await matchesDigest(assets, key)) return
+    html += assets
+  }
+  if (await matchesDigest(html, build.htmlSha256)) return html
+}
+
+export async function readScreens(content: string): Promise<Screen[]> {
   let data: unknown
   try {
     data = JSON.parse(content)
   } catch {
     return []
   }
-  return (isRecord(data) ? list(data.screens) : []).filter(isRecord)
-    .map((screen, at) => ({ id: text(screen.id) || `screen-${at + 1}`, title: text(screen.name) || text(screen.title) || text(screen.id), html: typeof screen.htmlContent === 'string' ? screen.htmlContent : '' }))
-    .filter(screen => screen.html.trim())
+  if (!isRecord(data)) return []
+  const meta = isRecord(data._meta) ? data._meta : {}
+  const screens: Screen[] = []
+  for (const [at, screen] of list(data.screens).filter(isRecord).entries()) {
+    const html = await screenHtml(screen, meta)
+    if (nonempty(html) && !isUrlPrototype(screen.htmlContent))
+      screens.push({ id: text(screen.id) || `screen-${at + 1}`, title: text(screen.name) || text(screen.title) || text(screen.id), html })
+  }
+  return screens
 }
 
 const escaped = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

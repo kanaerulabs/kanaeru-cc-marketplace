@@ -2110,6 +2110,8 @@ function blueprintView(
           sendingLine(els, 'approve-bp-sending', t('Preparing {0} v{1}', say(bp.title), bp.version)) as never
         ) : canApproveBlueprint(bp) ? (
           <Button key={`approve-bp-v${bp.version}-${(bp.digest ?? '').slice(0, 12)}`} label={bp.confirmUrl ? t('Get a new link') : t('Approve v{0}', bp.version)} variant="primary" onPress={act(P => K.approveBlueprint(P, bp, view.selection))} />
+        ) : bp.status === 'unknown' ? (
+          <Text color="warning">{t('Refresh to check approval')}</Text>
         ) : (
           <Text dimColor>{bp.status === 'approved' ? t('Approved.') : t('This revision is not awaiting your review.')}</Text>
         )}
@@ -2157,7 +2159,7 @@ function blueprintView(
           },
         })) as never) : null}
         {hasScreens && screens?.note ? <Text dimColor>{screens.note}</Text> : null}
-        {hasScreens && !view.isPhone ? <Button key="open-screens" label={t('Open the working screens in your browser')} dimColor onPress={act(P => K.openScreens(P))} /> : null}
+        {shown && !view.isPhone ? <Button key="open-screens" label={t('Open the working screens in your browser')} dimColor onPress={act(P => K.openScreens(P))} /> : null}
         {bp.pictureNote ? <Text dimColor>{bp.pictureNote}</Text> : null}
         <Box key="sections" flexDirection="column">
           {sections.map((section, index) => {

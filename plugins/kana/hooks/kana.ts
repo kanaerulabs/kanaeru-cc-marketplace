@@ -1019,7 +1019,8 @@ export function canApproveBlueprint(blueprint: KanaBlueprint): boolean {
 
 export function readBlueprintApproval(data: Json, blueprint: KanaBlueprint): number {
   if (data.kind !== 'kanaeru-blueprint-approval' || data.status !== 'recorded' || data.artifactId !== blueprint.artifactId ||
-      data.outcomeId !== blueprint.outcomeId || data.approvedRevision !== blueprint.version || !Number.isSafeInteger(data.version))
+      data.outcomeId !== blueprint.outcomeId || data.approvedRevision !== blueprint.version ||
+      !Number.isSafeInteger(data.version) || data.version !== blueprint.version + 1)
     throw new Error(t('Kana did not confirm the approval. Reopen the Blueprint before retrying.'))
   return Number(data.version)
 }

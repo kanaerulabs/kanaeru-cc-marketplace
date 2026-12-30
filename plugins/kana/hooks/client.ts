@@ -1539,7 +1539,7 @@ async function record(P: Port, { source, action }: DisplayedDecision): Promise<v
       return { ...current, actions: current.actions.map(item =>
         JSON.stringify(humanActionArgs(source, item)) === JSON.stringify(displayed) ? { ...item, ...done } : item) }
     })
-    await P.state.notice.set(() => t('Confirm in the Kana pane. Nothing recorded yet. Refresh after confirming.'))
+    await P.state.notice.set(() => t('Open the link in your browser. Nothing recorded yet. Refresh after confirming.'))
     return
   }
   await P.state.notice.set(() => done)
@@ -1567,6 +1567,10 @@ export async function openBlueprint(P: Port, artifactId: string, of?: string): P
   })
 }
 
+async function blueprintSummaryOf(P: Port, outcomeId: string, artifactId: string): Promise<KanaBlueprint> {
+  return readBlueprint(await data(P, 'kanaeru_open_artifact', { outcomeId, artifactId, detail: 'summary' }), outcomeId, artifactId)
+}
+
 async function readAndShow(P: Port, read: { artifactId: string }, of?: string): Promise<void> {
   const { artifactId } = read
   const selection = await P.state.selection.get()
@@ -1583,7 +1587,7 @@ async function readAndShow(P: Port, read: { artifactId: string }, of?: string): 
     // A mockup's prototype source alone outgrows what Claude Code accepts from a
     // tool; the summary leaves it out and keeps the digest.
     try {
-      return readBlueprint(await data(P, 'kanaeru_open_artifact', { outcomeId, artifactId, detail: 'summary' }), outcomeId, artifactId)
+      return await blueprintSummaryOf(P, outcomeId, artifactId)
     } catch (error) {
       if (P.openingBlueprint === read) throw error
     }
@@ -1626,9 +1630,12 @@ async function onScreen(P: Port, id: string, work: (screen: Screen) => Promise<K
   const note = (text: string) => P.state.screens.set(now => (isSame(now, held) ? { ...now!, note: text } : now))
   try {
     if (!isSame(prototype ?? null, held)) return
-    const screen = (await prototype!.screens).find(item => item.id === id)
+    const screens = await prototype!.screens
+    const index = screens.findIndex(item => item.id === id)
+    const screen = screens[index]
     if (!screen) return
-    const live = await work({ ...screen, id: `${fileName(held.artifactId)}-v${held.version}-${fileName(id)}` })
+    // The order is fixed for this revision. Distinct IDs can have the same sanitized filename.
+    const live = await work({ ...screen, id: `${fileName(held.artifactId)}-v${held.version}-screen-${index}` })
     if (!live) return void (await note(t('No browser was found to run the screens, so their outline is shown.')))
     await P.state.screens.set(now => (isSame(now, held) ? { ...now!, live: { ...now!.live, [id]: live } } : now))
   } catch (error) {
@@ -1722,7 +1729,7 @@ export async function approveBlueprint(P: Port, held: KanaBlueprint, selection: 
     if (P.paneApprovalAvailable === undefined) await loadCapability(P)
     const issue = await approvalIssue(P, held, selection)
     if (issue) return P.state.notice.set(() => issue)
-    await approve(P, held, selection)
+    if (selection) await approve(P, held, selection)
   })
   if (!pressed) await P.state.notice.set(() => t('This decision is already being recorded.'))
 }
@@ -1740,30 +1747,64 @@ async function approvalIssue(P: Port, held: KanaBlueprint, selection: KanaSelect
     return t('The Blueprint changed since you pressed Approve v{0}. Review the revision shown now.', held.version)
 }
 
-async function approve(P: Port, held: KanaBlueprint, selection: KanaSelection | null): Promise<void> {
+// A lost receipt does not tell us if the write committed. Read once, never
+// resubmit, and report the current status without attributing it to this click.
+async function checkApproval(P: Port, held: KanaBlueprint, error: unknown) {
+  const saved = await blueprintSummaryOf(P, held.outcomeId, held.artifactId).catch(() => undefined)
+  if (!saved || !Number.isSafeInteger(saved.version) || saved.version < held.version || !saved.status ||
+      (saved.status === 'approved' && saved.version === held.version))
+    return { blueprint: { ...held, digest: undefined, status: 'unknown' }, notice: t('Approval status unknown. Refresh to check the saved Blueprint.') }
+  if (saved.status === 'approved')
+    return { blueprint: saved, notice: t('Kana shows {0} v{1} as approved. Execution approval stays separate.', tr(saved.title), saved.version) }
+  if (saved.status === 'pending-review' && saved.version === held.version && saved.digest === held.digest)
+    return { blueprint: saved, notice: failure(error) }
+  return { blueprint: saved, notice: t('The Blueprint changed. Review v{0} before acting.', saved.version) }
+}
+
+async function approve(P: Port, held: KanaBlueprint, selection: KanaSelection): Promise<void> {
   reviewGeneration += 1
   const asked = paneRequest(P, blueprintApprovalArgs(held))
-  const version = await step(P, t('Preparing {0} v{1}', tr(held.title), held.version), async () => {
+  const matches = (bp: KanaBlueprint | null) => bp && bp.outcomeId === held.outcomeId && bp.artifactId === held.artifactId &&
+    bp.version === held.version && bp.digest === held.digest
+  const stillHere = async () => {
+    const current = await P.state.selection.get()
+    return current?.conversationId === selection.conversationId && current.kanaSessionId === selection.kanaSessionId &&
+      await P.state.screen.get() === 'blueprint' && matches(await P.state.blueprint.get())
+  }
+  const result = await step(P, t('Preparing {0} v{1}', tr(held.title), held.version), async () => {
     const preparation = await call(P, 'kanaeru_prepare_blueprint_approval', asked)
     const widgetBlueprintApprovalTicket = readPreparation(preparation, 'kanaeru/blueprintApprovalTicket', 'kanaeru-blueprint-approval-prepared', asked)
-    if (typeof widgetBlueprintApprovalTicket !== 'string') return widgetBlueprintApprovalTicket
+    if (typeof widgetBlueprintApprovalTicket !== 'string') return { blueprint: { ...held, ...widgetBlueprintApprovalTicket }, notice: '' }
     if (held.confirmUrl || !asked.paneReviews) throw new Error(t('Refresh the review before approving.'))
     const issue = await approvalIssue(P, held, selection)
     if (issue) throw new Error(issue)
-    return readBlueprintApproval(await data(P, 'kanaeru_approve_blueprint', { ...asked, widgetBlueprintApprovalTicket }), held)
+    try {
+      const version = readBlueprintApproval(await data(P, 'kanaeru_approve_blueprint', { ...asked, widgetBlueprintApprovalTicket }), held)
+      return {
+        blueprint: { ...held, digest: undefined, version, status: 'approved' },
+        notice: t('{0} v{1} approved. Saved as v{2}. Execution approval stays separate.', tr(held.title), held.version, version),
+      }
+    } catch (error) {
+      if (await stillHere()) return checkApproval(P, held, error)
+    }
   })
-  if (version === undefined) return
-  await P.state.blueprint.set(current => {
-    if (!current || current.outcomeId !== held.outcomeId || current.artifactId !== held.artifactId ||
-        current.version !== held.version || current.digest !== held.digest) return current
-    if (typeof version === 'object') return { ...current, ...version }
-    const { digest: _spent, ...rest } = current
-    return { ...rest, status: 'approved' }
+  if (!result || !(await stillHere())) return
+  const { blueprint, notice } = result
+  const shown = await P.state.blueprint.set(current => {
+    if (!current || !matches(current)) return current
+    return blueprint.confirmUrl ? { ...current, confirmUrl: blueprint.confirmUrl } : blueprint
   })
-  if (typeof version === 'object') return
-  await P.state.notice.set(() => t('{0} v{1} approved. Execution approval stays separate.', tr(held.title), held.version))
-  P.toast(t('Kana: {0} approved', tr(held.title)))
-  await P.state.review.set(() => null)
+  if (!shown || !isSame(shown, blueprint) || shown.status !== blueprint.status || shown.digest !== blueprint.digest) return
+  if (!notice || await P.state.screen.get() !== 'blueprint' || !(await isCurrent(P, selection))) return
+  await P.state.notice.set(() => notice)
+  if (blueprint.status === 'approved') P.toast(t('Kana: {0} approved', tr(blueprint.title)))
+  // Keep other waiting items, including actions from a newer reply.
+  await P.state.review.set(review =>
+    review && review.conversationId === selection.conversationId && review.kanaSessionId === selection.kanaSessionId && review.outcomeId === held.outcomeId
+      ? { ...review, blueprints: review.blueprints.map(row =>
+        row.artifactId === held.artifactId && row.version === held.version && row.status === held.status
+          ? { ...row, version: blueprint.version, status: blueprint.status } : row) }
+      : review)
 }
 
 // ── Delivery ───────────────────────────────────────────────────────────────
