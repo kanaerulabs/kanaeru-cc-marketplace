@@ -80,9 +80,9 @@ Claude Code が認証を管理します。ペインはフックの環境から�
 | タスク、質問、設計図の確認 | `kanaeru_read_task`、`kanaeru_read_outcome`、`kanaeru_list_outcome_tasks`、`kanaeru_prepare_question_round`、`kanaeru_open_artifact`、`kanaeru_render_blueprint_artifact` |
 | ワークスペースの作成、資料の追加 | `kanaeru_create_workspace`、`kanaeru_attach_context_source` |
 | 送信、回答、返信の確認 | `kanaeru_send_message`、`kanaeru_answer_question_round`、`kanaeru_answer_understanding_gap`、`kanaeru_wait_for_response` |
-| 承認のリクエスト | `kanaeru_prepare_human_action`、`kanaeru_prepare_blueprint_approval`、`kanaeru_submit_human_action`、`kanaeru_approve_blueprint` |
+| 承認のリクエスト | `kanaeru_prepare_human_action`、`kanaeru_prepare_blueprint_approval`、`kanaeru_approve_blueprint`、`kanaeru_submit_human_action` |
 
-最後の質問に答えると、対象の Outcome セッションに回答済みであることを通知する場合があります。直接承認のツールは専用チケットを発行するサーバーでのみ使えます。
+最後の質問に答えると、対象の Outcome セッションに回答済みであることを通知する場合があります。ペインで直接承認できるのは、対応サーバーの Blueprint です。
 
 `tool.offer` と `tool.call` は人による承認用のツールをモデルから隠し、使用を拒否します。`mcp.call` は他のプラグインからの承認操作を拒否します。送信や回答の後に `tool.call` が会話を更新します。`prompt.submit` は `@kana` で始まるメッセージを Kana に送り、それ以外は Claude に渡します。
 
@@ -140,11 +140,11 @@ Claude の入力欄で `@kana <メッセージ>` と入力する方法もあり�
 
 **Waiting on you**（あなたの対応待ち）で **Review Architecture** などを押すと、対象の Blueprint が直接開きます。名前と版を確認してください。開いただけでは承認されません。**Back to the session** で元のセッションに戻れます。
 
-承認する前に、対象の版と表示されたランタイムを確認してください。Blueprint を承認しても実行は始まりません。実行を承認したり Retro を開始したりすると、表示されたランタイムで作業が始まることがあります。
+- **Blueprint の承認** — 名前と版を確認し、**Approve** を一度押します。ペイン内での承認に対応したサーバーでは、サインイン中のアカウントでその版の承認が記録され、**Approved** と表示されます。実行は始まりません。
+- **ロードマップ、Vision、タスクのレビューと実行の承認** — 専用リンクを開き、同じアカウントでブラウザーから確定します。実行を承認すると作業が始まることがあるため、事前にランタイムを確認してください。
+- **ローカルでの納品確認と振り返り** — Kana の Web アプリで同じアウトカムを開き、納品内容を確認して承認します。次に **振り返りを開始** を選びます。振り返りを省略する場合は **アウトカムを完了** を選びます。ペインからはローカルでの納品承認や振り返りの開始はできません。
 
-- **ペイン内で承認できる場合**は、ボタンを一度押すと、サインイン中の Kana アカウントで承認が記録されます。完了の表示を確認してください。
-- **Confirm in your browser** が表示された場合は、まだ承認されていません。専用リンクを開き、同じアカウントで10分以内に承認し、ペインで **Refresh** を押します。リンクは共有しないでください。
-- **Review in Kana** が表示された場合は、組織の Kana サーバーで同じセッションを開き、最新の内容を確認してください。
+**Confirm in your browser** が表示された場合は、まだ承認されていません。旧バージョンや専用サーバーでは Blueprint の承認でも表示されることがあります。リンクは共有せず、期限が切れたら **Get a new link** を選びます。**Review in Kana** が表示された場合は、Web アプリで同じセッションを開きます。確定後、ペインで **Refresh** を押してください。
 
 `/kana decide` で未決の項目を確認し、`/kana refresh` で画面を更新します。コマンドからは承認できません。
 
