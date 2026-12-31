@@ -144,7 +144,8 @@ Press **Review Architecture** or another Blueprint in **Waiting on you**. The pa
 
 - **Blueprints** — Check the title and version, then press **Approve** once. If your server supports in-pane Blueprint approvals, Kana records that revision under your signed-in account and shows **Approved**. Execution stays pending.
 - **Read-only summary** — Claude Code could only load part of this Blueprint. Open the full revision in Kana to review and approve it. A summary cannot be approved.
-- **Roadmap items, chore scope, Task breakdown and Task journeys** — On supported servers, review the details and approve in the pane with your signed-in account.
+- **Roadmap items, Task breakdown and Task journeys** — On supported servers, review the details and approve in the pane with your signed-in account.
+- **Confirm chore scope** — The chore workflow skips some planning and review steps. Open the browser link, confirm the scope with the same account, then press **Refresh** in the pane.
 - **Execution** — Confirm in the browser with the same account when prompted. Check the runtime before approving execution, which can start work.
 - **Local delivery and Retro** — Open the same Outcome in the Kana web app. Review the delivery and sign off there. Choose **Start retrospective** to start Retro, or **Finish outcome** if the Outcome skips Retro. The pane cannot sign off local delivery or start Retro.
 
