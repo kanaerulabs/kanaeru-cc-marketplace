@@ -91,6 +91,32 @@ export type KanaSession = {
   completedAt?: string
 }
 
+export type LayerTab = 'outcome' | 'questions' | 'tasks'
+export type LayerScope = { conversationId: string; kanaSessionId: string; outcomeId: string; server: string }
+export type Journey = {
+  id: string; taskId: string; title: string; state: string; actors: string[]
+  requirements: string[]; promises: string[]; screens: string[]; scenarios: string[]
+  flow: { id: string; actor: string; text: string }[]; parts: { blueprint: string; total: number }[]; holds: { kind: string; text?: string; blueprints?: string[] }[]; feedback: string; changed: boolean
+}
+export type ReviewTask = { id: string; title: string; summary: string; listReviewed?: boolean; listReviewReady: boolean; journeys: Journey[] }
+export type ReviewQuestion = { id: string; text: string; answer: string; pending: boolean; context: string }
+export type ScreenCaption = { id: string; title: string; summary: string; scenarioIds?: string[] }
+export type Preview = { rasters?: KanaLive['rasters']; rows?: SketchRow[]; lines: string[]; shot?: string; height?: number }
+export type LayerBlueprint = Pick<KanaBlueprintRow, 'artifactId' | 'artifactType' | 'version'> & { total: number }
+export type Layers = LayerScope & {
+  inlinePicture?: {
+    section: string; artifactId: string; version: number; request: number
+    loading?: boolean; picture?: KanaPicture; live?: KanaLive
+  }
+  blueprints?: LayerBlueprint[]
+  snapshot: string; title: string; statement: string; why: string
+  promises: { id: string; text: string; journeyIds: string[] }[]; rules: string[]; tasks: ReviewTask[]; questions: ReviewQuestion[]
+  tab: LayerTab; taskId: string; journeyId: string; page: number
+  scenarios?: { id: string; text: string; flowPointId: string; shownBy: string }[]; previews: Record<string, Preview>
+  gallery?: string; captions?: ScreenCaption[]
+  flags: string[]; screen: number; stale?: boolean; canDecide?: boolean
+}
+
 export type KanaSessions = {
   conversationId: string
   items: KanaSession[]
@@ -322,6 +348,7 @@ export type SketchPart = {
 export type SketchRow = { parts: SketchPart[]; isApart: boolean }
 /** One screen as it stands in the browser: what it says and where, its own words, and its picture where the surface draws one. */
 export type KanaLive = {
+  rasters?: { columns: number; rows: number; cells: string }[]
   rows: SketchRow[]
   extras: SketchPart[]
   words: string[]
@@ -376,6 +403,7 @@ export type KanaDrawing = {
 
 /** One opened Blueprint revision, as displayed for review. */
 export type KanaBlueprint = {
+  layerReturn?: { key: string; snapshot: string; taskId: string; journeyId: string }
   confirmUrl?: string
   outcomeId: string
   artifactId: string
@@ -390,6 +418,7 @@ export type KanaBlueprint = {
   summary?: true
   /** The server's digest of exactly this snapshot, sent with an approval. */
   digest?: string
+  terminalImage?: KanaLive
   picture?: KanaPicture
   pictureNote?: string
   /** The Blueprint as cards and arrows the pane draws itself. */
@@ -449,6 +478,7 @@ declare module 'claude-code' {
       translated: { count: number; isWorking: boolean }
       /** The Outcome tree's open nodes: `o-<outcome id>`, `t-<task id>`, `j-<task id>-<index>`, `b-<outcome id>`, `q-<outcome id>` (its questions). */
       openTree: string[]
+      layers: Shaped<Layers | null>
       /** The language what is held was read in; '' before the first start. */
       wordsIn: string
       /** Presses on their way to Kana, by key: each is sent once and drawn as sending. */

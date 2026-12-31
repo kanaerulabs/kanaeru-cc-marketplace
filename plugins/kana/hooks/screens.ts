@@ -13,7 +13,7 @@ import type { SketchPart, SketchRow } from '../types'
 import { isUrlPrototype, SCREEN } from './blueprint-draw'
 import { isRecord, list, text, type Json } from './steps'
 
-export type Screen = { id: string; title: string; html: string }
+export type Screen = { id: string; title: string; html: string; preview?: boolean; staticOnly?: boolean }
 
 /** Screens pictured of one Blueprint; the rest keep their outline. */
 export const MOST_SCREENS = 12
@@ -78,7 +78,7 @@ const escaped = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&
 /** A srcdoc frame takes on the page's policy, so a screen can load nothing. */
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'"
 const head = (title: string, style: string) => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><title>${escaped(title)}</title><style>${style}</style></head>`
-const frame = (screen: Screen) => `<iframe sandbox="allow-scripts allow-forms" title="${escaped(screen.title)}" srcdoc="${escaped(screen.html)}"></iframe>`
+const frame = (screen: Screen) => `<iframe sandbox="${screen.staticOnly ? '' : 'allow-scripts allow-forms'}" title="${escaped(screen.title)}" srcdoc="${escaped(screen.html)}"></iframe>`
 
 /** One screen alone, filling the window that is pictured. */
 export const screenPage = (screen: Screen) =>

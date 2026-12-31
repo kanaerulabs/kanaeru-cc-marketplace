@@ -4,6 +4,8 @@
 // model asked; every write starts from a press, a typed field or a command
 // the person ran.
 
+import { journeyPage, screenCaptions } from './journey-preview'
+import { type Layers, type LayerMove, type ReadLayer, type Preview, readLayers, readScenarios, sameSession, sameLayer, taskOf, visibleJourneys } from './layers'
 import type {
   InboxCard, SourceItem, SourceMenu, SourceKind,
   KanaChoice, KanaComposer, KanaTarget,
@@ -15,7 +17,7 @@ import type {
   KanaPicks,
   KanaReview,
   KanaRound,
-  KanaLive,
+  KanaLive, KanaPicture,
   KanaScreen,
   KanaScreens,
   KanaSelection,
@@ -80,7 +82,7 @@ import {
 } from './kana'
 import type { Dress, LiveAct, LiveScreens } from './live'
 import { MOST_SCREENS, readScreens, screensPage, type Screen } from './screens'
-import { isRecord, list, text, STEP_SESSIONS } from './steps'
+import { internalReview, isRecord, list, text, STEP_SESSIONS } from './steps'
 import { currentLanguage, t, tr } from './text'
 
 /** One `$.state` value, read and changed through the hooks module's own atoms. */
@@ -115,6 +117,7 @@ export type Port = {
     openSteps: Cell<string[]>
     showEarlierSteps: Cell<boolean>
     openTree: Cell<string[]>
+    layers: Cell<Layers | null>
     selection: Cell<KanaSelection | null>
     workspaces: Cell<KanaWorkspaces | null>
     sessions: Cell<KanaSessions | null>
@@ -132,6 +135,7 @@ export type Port = {
   }
   top: () => Promise<unknown>
   paneApprovalAvailable?: boolean
+  journeyReviewAvailable?: boolean
   openingBlueprint?: { artifactId: string }
   mcp: (server: string, tool: string, args: Json) => Promise<McpResult>
   connectKana: () => Promise<string | undefined>
@@ -206,6 +210,7 @@ export function connectionError(url: string, server: string, previous: string): 
 }
 
 /** The server the pane reads Kana from: the pinned option, the one it kept, else the first serving Kana's client tools. */
+export const activeServer = (server: string) => !dedicated && configuredServer && configuredServer !== 'auto' ? configuredServer : server
 export async function serverName(P: Port): Promise<string> {
   // A dedicated installation must never probe another connection with a workspace ID.
   if (dedicated) {
@@ -609,7 +614,7 @@ export const pressKey = {
  * compare-and-set, so a second press before the pane is drawn again does
  * nothing. False for that second press.
  */
-async function once(P: Port, key: string, work: () => Promise<unknown>): Promise<boolean> {
+export async function once(P: Port, key: string, work: () => Promise<unknown>): Promise<boolean> {
   let isMine = false
   await P.state.sending.set(held => {
     isMine = !held.includes(key)
@@ -630,6 +635,8 @@ let lastAnswered = { messageId: '', count: 0 }
 /** Drops what belonged to the previous workspace or session. */
 async function forget(P: Port, workspace: boolean): Promise<void> {
   P.openingBlueprint = undefined
+  layerGeneration++
+  await P.state.layers.set(() => null)
   await P.state.sources.set(() => null)
   await P.state.composer.set(() => null)
   if (workspace) {
@@ -706,7 +713,9 @@ async function dropOldWords(P: Port): Promise<void> {
 
 /** Reads the workspace, the session and the screen in view again, in the language now chosen. */
 export async function readAgain(P: Port): Promise<void> {
-  if (await P.state.selection.get()) await loadSessions(P)
+  const selection = await P.state.selection.get()
+  if (selection) await loadSessions(P)
+  if (selection && !selection.kanaSessionId && await P.state.screen.get() === 'sessions') return
   await loadChat(P)
   await refresh(P)
 }
@@ -719,11 +728,23 @@ export async function reword(P: Port): Promise<void> {
   else await readAgain(P)
 }
 
+// A reload can retain the previously selected reviewer and its chat. Keep
+// the workspace, without choosing another destination for a message.
+async function restoreWorkspace(P: Port, { conversationId, workspaceTitle }: KanaSelection) {
+  await P.state.selection.set(() => ({ conversationId, workspaceTitle }))
+  await forget(P, true)
+  await show(P, 'sessions')
+  return true
+}
+
 /**
  * Paint the last session at once from what the previous session kept. True
  * when what was held was worded in another language and must be read again.
  */
 export async function restore(P: Port): Promise<boolean> {
+  layerGeneration++
+  await P.state.layers.set(() => null)
+  reviewGeneration += 1 // Ignore a pending read from the previous connection.
   const language = currentLanguage()
   const wordsIn = await P.state.wordsIn.get()
   await P.state.wordsIn.set(() => language)
@@ -731,7 +752,17 @@ export async function restore(P: Port): Promise<boolean> {
   // before this one took, possibly the first listed without asking. It is
   // found again on each load, by `serverName`, for the Workspace in view.
   await P.state.server.set(() => '')
-  if (await P.state.selection.get()) {
+  const selection = await P.state.selection.get()
+  // Old snapshots may contain cards and sessions the current reader excludes.
+  const roster = await P.state.sessions.get()
+  if (roster?.items.some(s => internalReview(s.sessionType)))
+    await P.state.sessions.set(old => old && { ...old, items: old.items.filter(s => !internalReview(s.sessionType)) })
+  if ((await P.state.workspaces.get())?.inbox?.cards.some(card => internalReview(card.session)))
+    await P.state.workspaces.set(old => old?.inbox ? { ...old, inbox: { ...old.inbox,
+      cards: old.inbox.cards.filter(card => !internalReview(card.session)) } } : old)
+  if (selection) {
+    const cached = roster?.conversationId === selection.conversationId && roster.items.find(s => s.id === selection.kanaSessionId)
+    if (internalReview(selection.sessionType) || (cached && internalReview(cached.sessionType))) return restoreWorkspace(P, selection)
     if (wordsIn === language) return false
     await dropOldWords(P)
     return true
@@ -742,6 +773,7 @@ export async function restore(P: Port): Promise<boolean> {
     // Preferred while this session lists it; one renamed or removed in /mcp,
     // or none kept by an older version, leaves the server to be found as before.
     keptServer = typeof kept.server === 'string' ? kept.server : ''
+    if (internalReview(selection.sessionType)) return restoreWorkspace(P, selection)
     await P.state.selection.set(() => selection)
     await P.state.screen.set(() => (!selection.kanaSessionId ? 'sessions' : STEP_SESSIONS.includes(selection.sessionType ?? '') ? 'steps' : 'review'))
     const chat = kept.chat
@@ -798,7 +830,7 @@ export async function loadInbox(P: Port): Promise<void> {
         if (!Array.isArray(page.items)) throw new Error(t('Check the inbox again.'))
         for (const item of page.items.filter(isRecord)) {
           const conversationId = text(item.conversationId), kanaSessionId = text(item.kanaSessionId), questionId = text(item.questionId)
-          if (!conversationIds.includes(conversationId) || !kanaSessionId || !questionId) continue
+          if (!conversationIds.includes(conversationId) || !kanaSessionId || !questionId || internalReview(item.sessionType)) continue
           if (cards.some(row => row.conversationId === conversationId && row.kanaSessionId === kanaSessionId && row.questionId === questionId)) continue
           cards.push({ conversationId, kanaSessionId, questionId, question: text(item.questionText).slice(0, 120), session: text(item.sessionType) })
         }
@@ -921,6 +953,7 @@ export async function answerGap(P: Port, outcomeId: string, gapId: string, answe
     await P.state.gaps.set(held => held && { ...held, byOutcome: { ...held.byOutcome, [outcomeId]: (held.byOutcome[outcomeId] ?? []).filter(gap => gap.gapId !== gapId) } })
     P.toast(t('Answer recorded for Kana.'))
     await loadSessions(P)
+    if (await P.state.layers.get()) await loadLayers(P)
   })
   if (!isRecorded) return
   // Another answer of this Outcome is still on its way: the last one in tells Kana.
@@ -937,7 +970,7 @@ export async function chooseSession(P: Port, sessionId: string): Promise<void> {
   const listed = await P.state.sessions.get()
   // Only a session of the workspace in view: never one listed for another.
   const session = selection && listed?.conversationId === selection.conversationId ? listed.items.find(item => item.id === sessionId) : undefined
-  if (!selection || !session) return
+  if (!selection || !session || internalReview(session.sessionType)) return
   await P.state.selection.set(() => selectSession(selection, session))
   await forget(P, false)
   await P.state.openSteps.set(() => [])
@@ -1113,7 +1146,7 @@ export async function send(P: Port, message: string, origin?: 'prompt' | (Sessio
   const selection = await P.state.selection.get()
   const words = message.trim()
   const screen = await P.state.screen.get()
-  if (!selection?.kanaSessionId || screen === 'workspaces') return refuse(t('Pick a workspace first: /kana <workspace name>.'))
+  if (!selection?.kanaSessionId || internalReview(selection.sessionType) || screen === 'workspaces') return refuse(t('Pick a workspace first: /kana <workspace name>.'))
   if (origin && origin !== 'prompt' && !inScope(origin, selection)) return refuse(t('The destination changed. Refresh and select a runtime again.'))
   if (!words) return refuse(t('Nothing to send. Write your message after @kana.'))
   const composer = await P.state.composer.get()
@@ -1433,19 +1466,84 @@ export async function loadReview(P: Port): Promise<void> {
     // Older servers reject unknown arguments, even on reads.
     await loadCapability(P)
     if (generation !== reviewGeneration || !(await isCurrent(P, source))) return
-    const args = paneRequest(P, source)
-    const listGeneration = ++blueprintListGeneration
-    const context = await data(P, 'kanaeru_get_contextual_ui', args)
-    const read_ = readReview(context, source, await P.now())
-    if (!(await isCurrent(P, source)) || generation !== reviewGeneration) return
-    const partialBlueprints = Boolean(context.outcomeId && isRecord(context.omitted) && Number(context.omitted.blueprints) > 0)
-    await publishReview(P, generation, listGeneration, { ...source, ...read_, partialBlueprints })
-    if (context.outcomeId && read_.outcomeId && !selection.outcomeId)
-      await P.state.selection.set(held => (held && inScope(source, held) ? { ...held, outcomeId: read_.outcomeId!, ...(read_.outcomeName ? { outcomeName: read_.outcomeName } : {}) } : held))
-    // A completed reply includes at most 20 filled artifacts. The next pending
-    // revision can be outside that window even when the reply has other actions.
-    if (partialBlueprints) await loadOutcomeBlueprints(P, generation)
+    await readReplyReview(P, selection, source, generation)
   })
+}
+
+async function readReplyReview(P: Port, selection: KanaSelection, source: DisplayedDecision['source'], generation: number, previous?: KanaReview): Promise<void> {
+  const args = paneRequest(P, source)
+  const listGeneration = ++blueprintListGeneration
+  const context = await data(P, 'kanaeru_get_contextual_ui', args)
+  const read_ = readReview(context, source, await P.now())
+  if (!(await isCurrent(P, source)) || generation !== reviewGeneration) return
+  if (previous) {
+    // Keep a browser confirmation only while this exact decision is pending.
+    if (!Array.isArray(context.components) || list(context.unavailable).length || (isRecord(context.decisions) && context.decisions.status === 'partial')) return
+    for (const action of read_.actions) {
+      const held = previous.actions.find(old => old.confirmUrl &&
+        JSON.stringify(humanActionArgs(source, old)) === JSON.stringify(humanActionArgs(source, action)))
+      if (held?.confirmUrl && canDecide(action)) action.confirmUrl = held.confirmUrl
+    }
+  }
+  const partialBlueprints = Boolean(context.outcomeId && isRecord(context.omitted) && Number(context.omitted.blueprints) > 0)
+  await publishReview(P, generation, listGeneration, { ...source, ...read_, partialBlueprints })
+  if (!previous && context.outcomeId && read_.outcomeId && !selection.outcomeId)
+    await P.state.selection.set(held => (held && inScope(source, held) ? { ...held, outcomeId: read_.outcomeId!, ...(read_.outcomeName ? { outcomeName: read_.outcomeName } : {}) } : held))
+  // A completed reply includes at most 20 filled artifacts. The next pending
+  // revision can be outside that window even when the reply has other actions.
+  if (partialBlueprints) await loadOutcomeBlueprints(P, generation)
+}
+
+// Another pane can approve without adding a reply. Recheck only the decision
+// in view, without changing the chat, drafts, capability or current notice.
+export async function pollPendingReview(P: Port): Promise<void> {
+  const generation = reviewGeneration
+  const screen = await P.state.screen.get()
+  if (screen !== 'steps' && screen !== 'review' && screen !== 'blueprint') return
+  const selection = await P.state.selection.get()
+  if (!selection?.kanaSessionId || await P.state.busy.get() || (await P.state.sending.get()).length || await isReplyComing(P)) return
+  const review = await P.state.review.get()
+  if (generation !== reviewGeneration) return
+  if (screen === 'blueprint') {
+    const held = await P.state.blueprint.get()
+    if (held?.status !== 'pending-review') return
+    const opening = P.openingBlueprint
+    const rows = readOutcomeBlueprints(await data(P, 'kanaeru_list_artifacts', { outcomeId: held.outcomeId }), held.outcomeId)
+    const row = rows.find(item => item.artifactId === held.artifactId)
+    if (!row || row.version < held.version || (row.version === held.version && row.status === held.status)) return
+    const current = async () => generation === reviewGeneration && P.openingBlueprint === opening &&
+      await isCurrent(P, selection) && await P.state.screen.get() === 'blueprint'
+    if (!await current()) return
+    const updated = await blueprintOf(P, held.outcomeId, held.artifactId)
+    if (updated.version < row.version || !await current()) return
+    await P.state.blueprint.set(now => generation === reviewGeneration && P.openingBlueprint === opening &&
+      now?.outcomeId === held.outcomeId && isSame(now, held) && now.digest === held.digest && now.status === held.status ? updated : now)
+    await P.state.review.set(now => generation === reviewGeneration && now && inScope(selection, now) && now.outcomeId === held.outcomeId
+      ? { ...now, blueprints: now.blueprints.map(item => isSame(item, held) && item.status === held.status
+          ? { ...item, version: updated.version, status: updated.status } : item) } : now)
+  } else {
+    // A Journey can change in another host without changing the session reply.
+    // Only ask for its summary while a pending card is on screen.
+    const layer = await P.state.layers.get()
+    if (layer?.canDecide && layer.tab === 'tasks' && !layer.stale && sameSession(layer, selection, activeServer(await P.state.server.get())) &&
+        (taskOf(layer)?.listReviewed === false || visibleJourneys(layer).some(j => j.state !== 'approved'))) {
+      const before = layerGeneration
+      const summary = await layerRead(P, layer)('kanaeru_read_review', { outcomeId: layer.outcomeId }).catch(() => undefined)
+      if (summary?.outcomeId === layer.outcomeId && text(summary.snapshot) && summary.snapshot !== layer.snapshot &&
+          before === layerGeneration && generation === reviewGeneration && !(await P.state.sending.get()).length) {
+        await P.state.layers.set(held => held && sameLayer(held, layer) ? { ...held, stale: true } : held)
+        if (!layer.journeyId && before === layerGeneration) await loadLayers(P)
+      }
+    }
+    if (!review || !inScope(selection, review)) return
+    if (!review.actions.some(canDecide) && !review.blueprints.some(row => row.status === 'pending-review')) return
+    if (!review.messageId) await loadOutcomeBlueprints(P, generation)
+    else {
+      const source = { conversationId: selection.conversationId, kanaSessionId: selection.kanaSessionId, messageId: review.messageId }
+      await readReplyReview(P, selection, source, generation, review)
+    }
+  }
+  if (generation === reviewGeneration && await isCurrent(P, selection)) await announceWaiting(P)
 }
 
 /**
@@ -1463,6 +1561,7 @@ export async function loadOverview(P: Port): Promise<void> {
   // pane restored from the last session holds none until it is read.
   // It also reads Kana's open questions, which the header counts with what waits.
   await loadSessions(P)
+  await loadLayers(P)
 }
 
 /**
@@ -1504,6 +1603,7 @@ async function loadCapability(P: Port): Promise<void> {
   }
   try {
     const answer = await data(P, 'kanaeru_read_app_capabilities', { hostServerTools: true })
+    P.journeyReviewAvailable = answer.humanActionCapability === 'ready' && answer.journeyReviewAvailable === true
     P.paneApprovalAvailable = answer.humanActionCapability === 'ready' && answer.paneApprovalAvailable === true
     if (answer.humanActionCapability !== 'ready') {
       await P.state.capability.set(() => 'web')
@@ -1514,6 +1614,7 @@ async function loadCapability(P: Port): Promise<void> {
       return
     }
   } catch {
+    P.journeyReviewAvailable = false
     P.paneApprovalAvailable = false
     // Older connections can only report tools in their public list.
   }
@@ -1553,6 +1654,11 @@ export type DisplayedDecision = { source: { conversationId: string; kanaSessionI
  */
 export async function decide(P: Port, displayed: DisplayedDecision): Promise<void> {
   if (!canDecide(displayed.action)) return
+  if (displayed.action.action === 'review-task-journeys' && P.journeyReviewAvailable) {
+    await loadOverview(P)
+    await P.top()
+    return
+  }
   if (!canPrepare(await P.state.capability.get(), 'action')) {
     await P.state.notice.set(() => t('Open this workspace in Kana to review. Then run /kana refresh.'))
     return
@@ -1591,14 +1697,17 @@ async function record(P: Port, { source, action }: DisplayedDecision): Promise<v
       ? { ...held, actions: held.actions.filter(item => pressKey.decision(item) !== pressKey.decision(action)) }
       : held)
   await loadReview(P)
+  if (await P.state.layers.get()) await loadLayers(P)
 }
 
 // ── Blueprints ─────────────────────────────────────────────────────────────
 
+type LayerLink = { view: Layers; key: string; artifactType: string; version: number }
 /** `of`: the Outcome the Blueprint belongs to, when it is not the one in view (the Outcome tree). */
-export async function openBlueprint(P: Port, artifactId: string, of?: string): Promise<void> {
+export async function openBlueprint(P: Port, artifactId: string, of?: string, link?: LayerLink): Promise<void> {
   const selection = await P.state.selection.get()
   if (!selection) return
+  if (link && (!sameSession(link.view, selection, await serverName(P)) || !sameLayer(await P.state.layers.get(), link.view))) return
   await once(P, pressKey.open(artifactId), async () => {
     const read = { artifactId }
     P.openingBlueprint = read
@@ -1608,7 +1717,7 @@ export async function openBlueprint(P: Port, artifactId: string, of?: string): P
     await loadCapability(P)
     const now = await P.state.selection.get()
     if (P.openingBlueprint === read && now?.conversationId === selection.conversationId && now.kanaSessionId === selection.kanaSessionId)
-      await readAndShow(P, read, selection, of)
+      await readAndShow(P, read, selection, of, link)
   })
 }
 
@@ -1625,7 +1734,7 @@ async function blueprintOf(P: Port, outcomeId: string, artifactId: string): Prom
   return readBlueprint(payload(result, tool), outcomeId, artifactId)
 }
 
-async function readAndShow(P: Port, read: { artifactId: string }, selection: KanaSelection, of?: string): Promise<void> {
+async function readAndShow(P: Port, read: { artifactId: string }, selection: KanaSelection, of?: string, link?: LayerLink): Promise<void> {
   const { artifactId } = read
   const held = await P.state.review.get()
   const scope = scopeOf(selection)
@@ -1643,6 +1752,15 @@ async function readAndShow(P: Port, read: { artifactId: string }, selection: Kan
     }
   })
   if (!opened || !(await isCurrent(P, scope)) || P.openingBlueprint !== read) return
+  if (link) {
+    if (!sameLayer(await P.state.layers.get(), link.view) || P.openingBlueprint !== read) return
+    if (opened.artifactType !== link.artifactType || (link.version > 0 && opened.version !== link.version)) {
+      await P.state.layers.set(now => now && sameLayer(now, link.view) ? { ...now, stale: true } : now)
+      return
+    }
+    const { snapshot, taskId, journeyId } = link.view
+    opened.layerReturn = { key: link.key, snapshot, taskId, journeyId }
+  }
   // The drawing leads: under it, the text is headings to open.
   await P.state.blueprintSection.set(() => (opened.drawing ? -1 : 0))
   await P.state.blueprint.set(current => P.openingBlueprint === read ? opened : current)
@@ -1716,7 +1834,7 @@ export async function loadScreen(P: Port, isPictured: boolean): Promise<void> {
 export async function tryScreen(P: Port, id: string, act: LiveAct, isShown = true): Promise<void> {
   if (!prototype) return loadScreen(P, (await P.state.screens.get())?.live[id]?.shot ? true : false)
   await onScreen(P, id, async screen => {
-    const done = await P.live.act(screen, act, { ...dressOf(id), isPictured: dressOf(id).isPictured && isShown })
+    const done = await P.live.act(screen, act, { ...dressOf(id), skipCapture: !isShown, isPictured: dressOf(id).isPictured && isShown })
     if (done?.isAnew) P.toast(t('The mockup had been put away, so it starts again from its first state.'))
     if (done && !isShown && !done.isAnew) return (await P.state.screens.get())?.live[id] ?? done.live
     return done?.live
@@ -1754,14 +1872,22 @@ export async function openScreens(P: Port): Promise<void> {
 }
 
 /** Kana's picture of the open Blueprint, fetched only when asked for. */
-export async function loadPicture(P: Port): Promise<void> {
+export async function pictureForTerminal(P: Port, picture: KanaPicture): Promise<KanaLive | undefined> {
+  // Load as an image only. A Blueprint's SVG is never inserted as live markup.
+  const html = `<style>body{margin:0}img{display:block;width:100%}</style><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(picture.svg)}">`
+  return P.live.show({ id: 'blueprint', title: 'Blueprint', html, preview: true, staticOnly: true },
+    { isPictured: false, words: {}, wordsIn: '' }).catch(() => undefined)
+}
+
+export async function loadPicture(P: Port, terminal = false): Promise<void> {
   const held = await P.state.blueprint.get()
   if (!held) return
   await step(P, t('Drawing the picture'), async () => {
     const drawn = readPicture(await data(P, 'kanaeru_render_blueprint_artifact', { outcomeId: held.outcomeId, artifactId: held.artifactId }), held)
+    const terminalImage = terminal && drawn.picture ? await pictureForTerminal(P, drawn.picture) : undefined
     await P.state.blueprint.set(current =>
       current && current.artifactId === held.artifactId && current.version === held.version
-        ? { ...current, ...(drawn.picture ? { picture: drawn.picture } : {}), ...(drawn.note ? { pictureNote: drawn.note } : {}) }
+        ? { ...current, terminalImage, ...(drawn.picture ? { picture: drawn.picture } : {}), ...(drawn.note ? { pictureNote: drawn.note } : {}) }
         : current)
     // The picture leads: under it, the text is headings to open. A section the person opened meanwhile stays open.
     if (drawn.picture) await P.state.blueprintSection.set(at => (at === 0 ? -1 : at))
@@ -1847,6 +1973,7 @@ async function approve(P: Port, held: KanaBlueprint, selection: KanaSelection): 
   if (!shown || !isSame(shown, blueprint) || shown.status !== blueprint.status || shown.digest !== blueprint.digest) return
   if (!notice || await P.state.screen.get() !== 'blueprint' || !(await isCurrent(P, selection))) return
   await P.state.notice.set(() => notice)
+  if (blueprint.status === 'approved' && await P.state.layers.get()) await loadLayers(P)
   if (blueprint.status === 'approved') P.toast(t('Kana: {0} approved', tr(blueprint.title)))
   // Keep other waiting items, including actions from a newer reply.
   await P.state.review.set(review =>
@@ -1901,4 +2028,112 @@ export async function refresh(P: Port): Promise<void> {
   // A refresh also picks up a reply that stopped being followed.
   await P.state.turn.set(held => (held && needsFollow(held) && held.error ? { ...held, error: undefined } as KanaTurn : held))
   await resumeFollow(P)
+}
+
+// Pin every page of the review to the connection that supplied the session.
+let layerGeneration = 0
+const layerRead = (P: Port, view: { server: string }): ReadLayer =>
+  async (tool, args) => payload(await P.mcp(view.server, tool, args), tool)
+
+export async function loadLayers(P: Port): Promise<void> {
+  const generation = ++layerGeneration
+  const selection = await P.state.selection.get()
+  if (!selection?.kanaSessionId || !selection.outcomeId) return
+  const { conversationId, kanaSessionId, outcomeId } = selection
+  const sessions = await P.state.sessions.get()
+  const session = sessions?.conversationId === conversationId && sessions.items.find(s => s.id === kanaSessionId)
+  if (!session || session.outcomeId !== outcomeId || !['review', 'planning'].includes(session.sessionType)) {
+    if (generation === layerGeneration) await P.state.layers.set(() => null)
+    return
+  }
+  const server = await serverName(P)
+  const scope = { conversationId, kanaSessionId, outcomeId, server }
+  const prior = await P.state.layers.get()
+  const old = prior && sameSession(prior, scope, server) ? prior : null
+  const supported = (await P.tools().catch(() => [])).some(tool => {
+    const listed = serverOfTool(tool.name, 'kanaeru_read_review')
+    return listed === server || listed === server.replace(/[^a-zA-Z0-9_-]/g, '_')
+  })
+  if (!supported && !P.journeyReviewAvailable && !old) return
+  const current = async () => sameSession(scope, await P.state.selection.get(), await serverName(P)) && generation === layerGeneration
+  try {
+    if (P.journeyReviewAvailable === undefined || !latestReply(await selectedChat(P))) await loadCapability(P)
+    const next = await readLayers(layerRead(P, scope), scope, old)
+    if (!await current()) return
+    next.canDecide = P.journeyReviewAvailable === true
+    await P.state.layers.set(held => generation !== layerGeneration ? held :
+      held && sameLayer(held, next) ? { ...next, flags: held.flags, inlinePicture: held.inlinePicture } : next)
+    await readVisible(P, next, generation)
+  } catch {
+    if (!await current()) return
+    if (old) await P.state.layers.set(held => held && sameLayer(held, old) ? { ...held, stale: true } : held)
+    else await P.state.notice.set(() => t('Could not load the Journey cards. Refresh the review.'))
+  }
+}
+
+export async function moveLayer(P: Port, view: Layers, move: LayerMove): Promise<void> {
+  if (!sameSession(view, await P.state.selection.get(), await serverName(P))) return
+  let generation = 0
+  const next = await P.state.layers.set(held => {
+    if (!held || !sameLayer(held, view)) return held
+    generation = ++layerGeneration
+    if (move.screen !== undefined) return { ...held, ...move }
+    return { ...held, journeyId: '', gallery: undefined, flags: [], screen: 0, scenarios: undefined,
+      page: move.taskId ? 0 : held.page, ...move }
+  })
+  if (!generation || !next) return
+  await P.top()
+  await readVisible(P, next, generation)
+}
+
+async function readVisible(P: Port, view: Layers, generation: number) {
+  if (view.stale || view.tab !== 'tasks') return
+  const read = layerRead(P, view)
+  const save = (patch: Partial<Layers>) => P.state.layers.set(held =>
+    held && generation === layerGeneration && sameLayer(held, view) ? { ...held, ...patch } : held)
+  const visible = visibleJourneys(view)
+  if (view.journeyId && visible[0] && !view.scenarios) {
+    try {
+      const scenarios = visible[0].scenarios.length ? await readScenarios(read, view, visible[0]) : []
+      await save({ scenarios })
+    } catch {
+      await save({ stale: true })
+      return
+    }
+  }
+  let captions = view.captions
+  if (!captions && visible.some(j => j.screens.length) && view.blueprints?.some(bp => bp.artifactType === 'ux-mockup')) {
+    captions = await screenCaptions(read, view).catch(() => [])
+    await save({ captions })
+  }
+  // Keep at most two pictures. Off-screen cards load their mockups on demand.
+  const previews: Record<string, Preview> = {}
+  for (const j of visible) {
+    if (generation !== layerGeneration) return
+    const id = j.screens[view.screen]
+    if (!id || Object.keys(previews).length >= 2) continue
+    const key = 'screen-' + id
+    const cached = view.previews[key]
+    if (cached?.lines.length || cached?.rows?.length || cached?.shot) previews[key] = cached
+    else {
+      try {
+        const page = await journeyPage(read, view, id, captions ?? [])
+        if (generation !== layerGeneration) return
+        if (page.changed) {
+          await save({ stale: true })
+          return
+        }
+        const { html, lines, runsScripts } = page
+        const screen = {
+          id: JSON.stringify([view.server, view.conversationId, view.kanaSessionId, view.snapshot, id, runsScripts]),
+          title: j.title, html, preview: true, staticOnly: !runsScripts,
+        }
+        const live = await P.live.show(screen, { words: {}, wordsIn: '', isPictured: true }).catch(() => undefined)
+        previews[key] = { lines, rasters: live?.rasters, rows: live?.rows, shot: live?.shot, height: live?.height }
+      } catch {
+        previews[key] = { lines: [] }
+      }
+    }
+    await save({ previews: { ...previews } })
+  }
 }

@@ -10,6 +10,7 @@
  *
  * The hooks module opens the browser and its pipe.
  */
+import { samplePicture, rasterSizes } from './thumbnail'
 import type { KanaLive, SketchPart } from '../types'
 import { SCREEN } from './blueprint-draw'
 import { readRows, screenPage } from './screens'
@@ -37,7 +38,7 @@ export type LiveAct =
   | { kind: 'point'; x: number; y: number }
   | { kind: 'key'; key: string }
 /** `words` are drawn in place of the screen's own; `wordsIn` names them. */
-export type Dress = { words: Record<string, string>; wordsIn: string; isPictured: boolean }
+export type Dress = { words: Record<string, string>; wordsIn: string; isPictured: boolean; skipCapture?: boolean }
 
 const ANSWER_MS = 20_000
 /** An unused browser is put away: it holds memory the person's Mac wants back. */
@@ -141,7 +142,7 @@ function talk(pipe: Pipe, after: LiveEngine['after']) {
 }
 
 /** `shown` is how much of its height the picture keeps: empty ground under the last thing on it is left off. */
-type Page = { session: string; context: number; height: number; shown: number }
+type Page = { target: string; staticOnly?: boolean; session: string; context: number; height: number; shown: number }
 
 export function liveScreens(engine: LiveEngine) {
   let browser: { pipe: Pipe; call: ReturnType<typeof talk> } | undefined
@@ -181,7 +182,7 @@ export function liveScreens(engine: LiveEngine) {
     return isRecord(said.result) ? said.result.value : undefined
   }
   /** Finds the prototype's frame, which lands a moment after the page, and settles in beside it. */
-  const settle = async (page: Page): Promise<void> => {
+  const settle = async (page: Page, staticOnly = false): Promise<void> => {
     let why: unknown
     for (let tries = 0; tries < 60; tries++) {
       try {
@@ -190,7 +191,7 @@ export function liveScreens(engine: LiveEngine) {
         if (child) {
           const world = await browser!.call('Page.createIsolatedWorld', { frameId: child.frame.id, worldName: 'kana' }, page.session)
           page.context = Number(world.executionContextId)
-          if (await evaluate(page, `location.href==='about:srcdoc'&&new Promise(done=>{const go=()=>setTimeout(()=>done(true),250);document.readyState==='complete'?go():addEventListener('load',go)})`)) {
+          if (await evaluate(page, staticOnly ? "location.href==='about:srcdoc'&&document.readyState==='complete'" : `location.href==='about:srcdoc'&&new Promise(done=>{const go=()=>setTimeout(()=>done(true),250);document.readyState==='complete'?go():addEventListener('load',go)})`)) {
             await evaluate(page, HELPER)
             return
           }
@@ -217,15 +218,15 @@ export function liveScreens(engine: LiveEngine) {
     }
     const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
     const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
-    const page: Page = { session: String(sessionId), context: 0, height: 0, shown: SCREEN.height }
+    const page: Page = { target: String(targetId), staticOnly: screen.staticOnly, session: String(sessionId), context: 0, height: 0, shown: SCREEN.height }
     await resize(page, SCREEN.height)
     // Keep private HTML off disk and out of URLs. Send the sandboxed document over the existing pipe.
     const { frameTree } = await browser.call('Page.getFrameTree', {}, page.session)
     if (!isRecord(frameTree) || !isRecord(frameTree.frame) || typeof frameTree.frame.id !== 'string')
       throw new Error('the browser did not open a blank page')
     await browser.call('Page.setDocumentContent', { frameId: frameTree.frame.id, html: screenPage(screen) }, page.session)
-    await settle(page)
-    pages.set(screen.id, page)
+    await settle(page, screen.staticOnly)
+    if (!screen.preview) pages.set(screen.id, page)
     return page
   }
   /** Runs one of the helper's own; a screen that loaded itself anew is settled into again. */
@@ -233,13 +234,13 @@ export function liveScreens(engine: LiveEngine) {
     try {
       return await evaluate(page, `kana.${call}`)
     } catch {
-      await settle(page)
+      await settle(page, page.staticOnly)
       await evaluate(page, 'kana.look()')
       return evaluate(page, `kana.${call}`)
     }
   }
 
-  const look = async (page: Page, dress: Dress): Promise<KanaLive> => {
+  const look = async (page: Page, dress: Dress, preview = false): Promise<KanaLive> => {
     let seen = await ask(page, 'look()')
     // Everything is measured and pictured at once, below the fold too.
     const wanted = isRecord(seen) ? Math.min(TALLEST, Math.max(SCREEN.height, Number(seen.height) || 0)) : SCREEN.height
@@ -251,15 +252,22 @@ export function liveScreens(engine: LiveEngine) {
     page.shown = Math.min(page.height, Math.max(LEAST, (Number(seen.end) || page.height) + 32))
     const { rows, extras } = readRows(seen.parts)
     const words = Array.isArray(seen.words) ? seen.words.filter((word): word is string => typeof word === 'string') : []
-    if (!dress.isPictured) return { rows, extras, words, shot: '', height: page.shown, wordsIn: dress.wordsIn }
-    await ask(page, `dress(${JSON.stringify(dress.words)})`)
+    if (dress.isPictured) await ask(page, `dress(${JSON.stringify(dress.words)})`)
     try {
-      return { rows, extras, words, shot: await picture(page), height: page.shown, wordsIn: dress.wordsIn }
+      const shot = dress.skipCapture ? '' : await picture(page)
+      const rasters = shot && (!dress.isPictured || preview) ? await sample(page, shot).catch(() => undefined) : undefined
+      return { rows, extras, words, shot: dress.isPictured ? shot : '', rasters, height: page.shown, wordsIn: dress.wordsIn }
     } finally {
-      await ask(page, 'undress()')
+      if (dress.isPictured) await ask(page, 'undress()')
     }
   }
   /** The screen as a picture an `Svg` can hold: whole where it fits, else pressed harder. */
+  const sample = async (page: Page, shot: string) => {
+    const expression = samplePicture(shot)
+    if (!expression) return
+    const result = await browser!.call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, page.session)
+    return isRecord(result.result) ? rasterSizes(result.result.value) : undefined
+  }
   const picture = async (page: Page): Promise<string> => {
     for (const as of [{ format: 'png' }, { format: 'jpeg', quality: 80 }, { format: 'jpeg', quality: 45 }]) {
       const { data } = await browser!.call('Page.captureScreenshot', { ...as, clip: { x: 0, y: 0, width: SCREEN.width, height: page.shown, scale: 1 } }, page.session)
@@ -295,8 +303,13 @@ export function liveScreens(engine: LiveEngine) {
   return {
     /** The screen as it stands now, opened when it is not; undefined where there is no browser. */
     show: (screen: Screen, dress: Dress): Promise<KanaLive | undefined> => inTurn(async () => {
-      const page = pages.get(screen.id) ?? (await openPage(screen))
-      return page && look(page, dress)
+      const page = (!screen.preview && pages.get(screen.id)) || await openPage(screen)
+      if (!page) return
+      try {
+        return await look(page, dress, screen.preview)
+      } finally {
+        if (screen.preview) await browser!.call('Target.closeTarget', { targetId: page.target })
+      }
     }),
     /** Does one thing to the screen and looks again. One put away meanwhile starts anew, and is only shown: its controls may differ. */
     act: (screen: Screen, act: LiveAct, dress: Dress): Promise<{ live: KanaLive; isAnew: boolean } | undefined> => inTurn(async () => {

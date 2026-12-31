@@ -168,6 +168,24 @@ function dataGroups(source: string): DrawnGroup[] {
 
 const shown = (value: unknown) => text(value).replace(/\s+/g, ' ').trim()
 
+function qualityGroups(data: Json): DrawnGroup[] {
+  const metric = (value: unknown) => typeof value === 'number' ? String(value) : shown(value)
+  const cards = list(data.dimensions).filter(isRecord).map(item => {
+    const current = metric(item.current)
+    const target = metric(item.target)
+    const weight = metric(item.weight)
+    return card({
+      title: shown(item.name) || shown(item.id), change: text(item.changeType),
+      kind: shown(item.surface), note: firstSentence(shown(item.description)),
+      rows: [
+        [current && t('Current {0}', current), target && t('Target {0}', target), weight && t('Weight {0}', weight)].filter(Boolean).join(' · '),
+        shown(item.slaTarget), list(item.linkedRequirements).map(shown).filter(Boolean).join(' '),
+      ].filter(Boolean),
+    })
+  })
+  return cards.length && cards.every(c => c.title) ? [{ title: t('Quality profile'), layout: 'map', cards }] : []
+}
+
 function stackGroups(data: Json): DrawnGroup[] {
   const cards = list(data.decisions).filter(isRecord).map(item => {
     const others = list(item.alternatives).map(value => (isRecord(value) ? shown(value.name) || shown(value.choice) : shown(value))).filter(Boolean)
@@ -239,6 +257,7 @@ function screenGroups(data: Json): DrawnGroup[] {
 
 const FROM_JSON: Readonly<Record<string, (data: Json) => DrawnGroup[]>> = {
   'user-journey': journeyGroups,
+  'quality-profile': qualityGroups,
   'tech-stack': stackGroups,
   'intent-spec': intentGroups,
   'api-contract': apiGroups,

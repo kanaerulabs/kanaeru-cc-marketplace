@@ -1,3 +1,4 @@
+import { terminalPicture } from './terminal-picture'
 /**
  * A Blueprint's drawing as the pane's own boxes and arrows, on the desktop and
  * in a terminal alike. What it draws is decided in blueprint-draw.ts; this
@@ -31,6 +32,7 @@ type View = {
   columns: number
   onGroup: (index: number) => () => Promise<void>
   /** The shown screen as it stands in its browser. */
+  terminal?: boolean
   live?: KanaLive | undefined
   /** The picture's size, as a share of what fits. */
   zoom: number
@@ -202,8 +204,8 @@ function extrasView(els: Els, extras: readonly SketchPart[], onTry: View['onTry'
 }
 
 /** A screen in words: each thing it shows in its row, as far across as it stands there. */
-function sketchView(els: Els, live: KanaLive, width: number, onTry: View['onTry']): unknown {
-  const { Box } = els
+export function sketchView(els: Els, live: Pick<KanaLive, 'rows'>, width: number, onTry?: View['onTry']): unknown {
+  const { Box, Text } = els
   const inner = width - 4
   // Placed by the words as drawn: a translation takes other room.
   const asDrawn = (part: SketchPart) => ({ ...part, text: part.isTyped ? part.text : say(part.text) })
@@ -218,7 +220,10 @@ function sketchView(els: Els, live: KanaLive, width: number, onTry: View['onTry'
               const gap = index ? 0 : start
               return (
                 <Box key={`sketch-${at}-${line}-${index}`} width={room + gap} paddingLeft={gap} paddingRight={index < parts.length - 1 ? 1 : 0}>
-                  {partView(els, part, onTry) as never}
+                  {onTry ? partView(els, part, onTry) as never :
+                    <Text bold={part.isStrong} color={part.kind === 'text' ? undefined : 'suggestion'}>
+                      {part.kind === 'text' ? asDrawn(part).text : '[ ' + (faceOf(part, asDrawn(part).text) || part.label || '') + ' ]'}
+                    </Text>}
                 </Box>
               )
             })}
@@ -271,7 +276,8 @@ function screenView(els: Els, group: DrawnGroup, view: View): unknown {
   const { live } = view
   return (
     <Box key="screen" flexDirection="column" gap={1}>
-      {live?.shot ? (
+      {view.terminal && live && terminalPicture(els, live, width - 2, group.title, 'working-preview')}
+      {live?.shot && !view.terminal ? (
         apart(() => shotView(els, live, group.title, view)) as never
       ) : live?.rows.length ? (
         apart(() => sketchView(els, live, width, view.onTry)) as never

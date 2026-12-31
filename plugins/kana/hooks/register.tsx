@@ -1,3 +1,7 @@
+import { terminalPicture } from './terminal-picture'
+import { layerView } from './layer-view'
+import { decideJourney } from './journey-decision'
+import { layerBlueprints, sameSession, sameLayer, taskOf, type LayerMove } from './layers'
 import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register } from 'claude-code'
 
@@ -120,6 +124,7 @@ const openStepsAtom = atom({ plugin: 'kana', key: 'openSteps' } as const, [] as 
 const showEarlierStepsAtom = atom({ plugin: 'kana', key: 'showEarlierSteps' } as const, false)
 const showsOriginalAtom = atom({ plugin: 'kana', key: 'showsOriginal' } as const, false)
 const translatedAtom = atom({ plugin: 'kana', key: 'translated' } as const, { count: 0, isWorking: false })
+const layersAtom = atom({ plugin: 'kana', key: 'layers' } as const, null, { shape: 'layers-1' })
 const openTreeAtom = atom({ plugin: 'kana', key: 'openTree' } as const, [] as string[])
 const selectionAtom = atom({ plugin: 'kana', key: 'selection' } as const, null, { shape: 'selection-1' })
 const workspacesAtom = atom({ plugin: 'kana', key: 'workspaces' } as const, null, { shape: 'workspaces-1' })
@@ -150,6 +155,7 @@ const RECENT = 4
 /** Where a prompt counts as the person's own Enter for "@kana". */
 const PERSON_ORIGINS: readonly string[] = ['composer', 'bridge', 'sdk']
 const POLL_MS = 90_000
+const REVIEW_MS = 15_000
 const ZOOMS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3]
 /** A picture shrunk below this share of its size to fit the pane cannot be read. */
 const SMALLEST_READABLE = 0.4
@@ -157,6 +163,7 @@ const SMALLEST_READABLE = 0.4
 const READABLE = 0.7
 
 let poll: { cancel: () => void } | undefined
+let reviewPoll: { cancel: () => void } | undefined
 /**
  * The engine calls the flow in client.ts may make, built from `session.start`'s
  * `$` (its closures outlive that dispatch, as its timers do). A reload runs
@@ -351,10 +358,9 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   const width = Math.max(24, view.bodyColumns)
   const isNarrow = isPhone || width < 64
   // Kana's picture is drawn as soon as a Blueprint opens where it fits.
-  const drawsPicture = Boolean(Svg) && width >= PICTURE_MIN_COLUMNS
+  const drawsPicture = Boolean(Svg) && (surface === 'desktop' || width >= PICTURE_MIN_COLUMNS)
   // A mockup's screens are made on this computer: for its own app or its terminal.
   const showsScreens = surface === 'terminal' || (surface === 'desktop' && drawsPicture)
-  const drawOpened = (P: Port, artifactId: string) => drawPicture(P, artifactId, { drawsPicture, showsScreens })
 
   if (view.placement === 'widget') {
     return (
@@ -378,6 +384,13 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   const revealCard = async (key: string) => {
     await $.ui.focus({ requestId: 'kana', key: 'top-' + key }).catch(() => undefined)
     await scrollTo({ key })
+  }
+  const drawOpened = async (P: Port, artifactId: string) => {
+    if ((await P.state.blueprint.get())?.artifactId !== artifactId || await P.state.screen.get() !== 'blueprint') return
+    // Focus waits for Back to mount. The pane otherwise keeps the last screen’s scroll offset.
+    await $.ui.focus({ requestId: 'kana', key: 'back' }).catch(() => undefined)
+    await P.top()
+    await drawPicture(P, artifactId, { drawsPicture, showsScreens })
   }
   const expanded = await read($, expandedAtom)
   const olderShown = await read($, olderShownAtom)
@@ -422,6 +435,33 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   // Everything that waits on the person is counted; the bar leads with the
   // first of it this screen does not already hold in view.
   const heldGaps = await read($, gapsAtom)
+  const heldLayers = await read($, layersAtom)
+  const layers = heldLayers && sameSession(heldLayers, selection, K.activeServer(server)) &&
+    (!review?.outcomeId || review.outcomeId === heldLayers.outcomeId) ? heldLayers : null
+  const move = (to: LayerMove) => act(async P => {
+    if (!layers) return
+    await K.moveLayer(P, layers, to)
+    await $.ui.focus({ requestId: 'kana', key: (to.gallery ?? layers.gallery) ? 'close-gallery' :
+      to.gallery === '' ? 'expand-' + layers.gallery :
+      to.journeyId ? 'journey-back' : 'layer-' + (to.tab ?? layers.tab) }).catch(() => undefined)
+    await P.top()
+  })
+  const jumpToTask = (action: KanaHumanAction) => {
+    if (action.action !== 'review-task-journeys') return
+    if (!layers && port?.journeyReviewAvailable) return act(K.loadOverview)
+    if (!layers?.canDecide || action.outcomeId !== layers.outcomeId) return
+    const task = layers.tasks.find(item => item.id === action.targetId)
+    return act(async P => {
+      if (!task || layers.stale) {
+        await K.loadOverview(P)
+        await P.top()
+        return
+      }
+      await K.show(P, hasSteps ? 'steps' : 'review')
+      const first = task.journeys.findIndex(j => j.state !== 'approved')
+      await move({ tab: 'tasks', taskId: task.id, page: Math.max(0, Math.floor(first / 2)) })()
+    })
+  }
   const pendingActions = () => {
     const outcomeInView = review?.outcomeId ?? selection?.outcomeId
     const gapsInView = heldGaps && selection && heldGaps.conversationId === selection.conversationId && outcomeInView ? heldGaps.byOutcome[outcomeInView] ?? [] : []
@@ -439,7 +479,8 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
     const lead = first
       ? first.kind === 'gap'
         ? act(async P => {
-          await K.showGaps(P, first.outcomeId!)
+          if (layers && layers.outcomeId === first.outcomeId && (screen === 'steps' || screen === 'review')) await move({ tab: 'questions' })()
+          else await K.showGaps(P, first.outcomeId!)
           await revealCard(`gap-${gapsInView[0]!.gapId}`)
         })
         : first.kind === 'round'
@@ -454,6 +495,8 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
             await K.show(P, hasSteps ? 'steps' : 'review')
             await openAsks(P)
             const action = review?.actions.find(item => `decision-${item.action}-${item.targetId}` === first.key)
+            const openTask = action && jumpToTask(action)
+            if (openTask) return openTask()
             if (action) await revealCard(`a-${action.action}-${action.targetId}`)
           })
       : undefined
@@ -553,6 +596,26 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
     return header
   }
   const header = sessionHeader()
+
+  // Approval can change the graph. Reopen only a Journey still in the same
+  // Task, using its new scenarios and holds.
+  const returnToLayer = (bp: KanaBlueprint, from: KanaScreen) => {
+    const origin = bp.layerReturn
+    if (!origin || !layers || layers.outcomeId !== bp.outcomeId || (from !== 'steps' && from !== 'review')) return
+    const { journeyId, snapshot } = origin
+    if (journeyId && (origin.taskId !== layers.taskId || !taskOf(layers)?.journeys.some(j => j.id === journeyId))) return
+    const changed = layers.snapshot !== snapshot
+    const key = changed ? (journeyId ? 'journey-back' : 'layer-' + layers.tab) : origin.key
+    return {
+      label: journeyId ? t('‹ Back to the Journey') : layers.tab === 'outcome' ? t('‹ Back to the Outcome') : t('‹ Back'),
+      press: act(async P => {
+        await K.show(P, from)
+        if (changed && journeyId) await K.moveLayer(P, layers, { journeyId })
+        await $.ui.focus({ requestId: 'kana', key }).catch(() => undefined)
+        await scrollTo({ key })
+      }),
+    }
+  }
 
   const renderScreen = async () => {
     let top: unknown = null
@@ -686,6 +749,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
     } else if (screen === 'steps' && hasSteps) {
       body = sessionStepsView(els, {
         session: session!,
+        jumpToTask,
         decisionLink,
         sessions: listed,
         chat,
@@ -701,6 +765,8 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       })
     } else if (screen === 'blueprint') {
       if (heldBlueprint) {
+        const from = await read($, blueprintFromAtom)
+        const back = returnToLayer(heldBlueprint, from)
         const view = blueprintView(els, Svg, heldBlueprint, {
           page: await read($, pageAtom),
           section: await read($, sectionAtom),
@@ -714,7 +780,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           drawsPicture,
           showsScreens: true,
           showsCards: await read($, showsCardsAtom),
-          from: await read($, blueprintFromAtom),
+          from, back,
         })
         top = view.top
         body = view.body
@@ -729,6 +795,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         chat,
         rail,
         busy,
+        jumpToTask,
         decisionLink,
         selection,
         expanded,
@@ -933,6 +1000,48 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   const targetBar = runtimeControls()
   const { top, body } = await renderScreen()
 
+  const renderLayer = () => {
+    if (!layers || (screen !== 'review' && screen !== 'steps')) return null
+    const rows = review?.outcomeId === layers.outcomeId ? review.blueprints : []
+    const names = heldSessions?.conversationId === layers.conversationId
+      ? heldSessions.outcomes?.find(o => o.outcomeId === layers.outcomeId)?.blueprints ?? [] : []
+    return layerView(els, layers, {
+      act, pictureTypes: PICTURE_TYPES,
+      expanded, toggle: toggleExpanded, width, surface, pictures: drawsPicture, saving: inFlight.includes('journey-review'),
+      refresh: act(K.loadOverview), move,
+      gaps: heldGaps?.conversationId === layers.conversationId ? heldGaps.byOutcome[layers.outcomeId] ?? [] : [],
+      gap: (gap, i) => gapCard(els, gap, i, (q, words) => act(P => K.answerGap(P, q.outcomeId, q.gapId, words))),
+      blueprints: layerBlueprints(layers, rows, artifactTypeLabel).map(bp => {
+        const known = names.find(row => row.artifactId === bp.artifactId && row.artifactType === bp.artifactType)
+        return known?.title.includes(' · ') ? { ...bp, title: known.title } : bp
+      }),
+      blueprint: (bp, prefix, total) => {
+        const key = (prefix ?? 'layer-bp-') + bp.artifactId
+        return blueprintRow(els, bp, artifactId => act(async P => {
+          await K.openBlueprint(P, artifactId, layers.outcomeId, {
+            view: layers, key, artifactType: bp.artifactType, version: bp.version,
+          })
+          await drawOpened(P, artifactId)
+        }), key, total)
+      },
+      flag: id => act(P => P.state.layers.set(held => held && sameLayer(held, layers)
+        ? { ...held, flags: held.flags.includes(id) ? held.flags.filter(flag => flag !== id) : [...held.flags, id] } : held)),
+      decide: (journey, action, note) => act(async P => {
+        const current = await P.state.layers.get()
+        if (!current || !sameLayer(current, layers)) return
+        const saved = await decideJourney(P, {
+          action, outcomeId: layers.outcomeId, journeyId: journey.id, snapshot: layers.snapshot,
+          ...(action === 'send-back' && current.flags.length ? { scenarioIds: current.flags } : {}),
+          ...(note?.trim() ? { note: note.trim() } : {}),
+        })
+        if (!saved || !sameSession(layers, await P.state.selection.get(), await K.serverName(P))) return
+        P.toast(action === 'approve' ? t('Journey approved.') : action === 'review-list' ? t('Journey list confirmed.') : t('Feedback sent.'))
+        await K.loadOverview(P)
+        await P.top()
+      }),
+    })
+  }
+  const layer = renderLayer()
   // Drawing noted what has no translation yet: fetch it once this is on screen.
   if (hasWanted()) translate?.()
   return (
@@ -941,6 +1050,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       {top as never}
       <Box key="body" overflowY="scroll" flexDirection="column" gap={1}>
         {busy && screen === 'blueprint' ? <Progress label={busy} /> : null}
+        {layer as never}
         {body as never}
       </Box>
       {outgoingView(els, turn, chat) as never}
@@ -992,6 +1102,7 @@ export const register: Register = (on, options) => {
     blocked = K.connectionError(url, server, previous)
     if (blocked) {
       poll?.cancel()
+      reviewPoll?.cancel()
       port = undefined
       $.ui.toast(blocked)
       return next(e)
@@ -1048,6 +1159,7 @@ export const register: Register = (on, options) => {
         blueprintFrom: { get: () => read($, blueprintFromAtom), set: change => update($, blueprintFromAtom, change) },
         openSteps: { get: () => read($, openStepsAtom), set: change => update($, openStepsAtom, change) },
         showEarlierSteps: { get: () => read($, showEarlierStepsAtom), set: change => update($, showEarlierStepsAtom, change) },
+        layers: { get: () => read($, layersAtom), set: change => update($, layersAtom, change) },
         openTree: { get: () => read($, openTreeAtom), set: change => update($, openTreeAtom, change) },
         selection: { get: () => read($, selectionAtom), set: change => update($, selectionAtom, change) },
         workspaces: { get: () => read($, workspacesAtom), set: change => update($, workspacesAtom, change) },
@@ -1134,6 +1246,25 @@ export const register: Register = (on, options) => {
       poll = $.clock.every(POLL_MS, () => void K.poll(P).catch(() => undefined))
     } catch {
       poll = undefined
+    }
+    reviewPoll?.cancel()
+    try {
+      let checking = false
+      reviewPoll = $.clock.every(REVIEW_MS, async () => {
+        if (checking || port !== P) return
+        checking = true
+        try {
+          const panes = await $.ui.panes()
+          if (port === P && panes.some(pane => pane.id === 'kana' && pane.isShown && pane.isPlaced))
+            await K.pollPendingReview(P)
+        } catch {
+          // A failed background read must leave the current review in place.
+        } finally {
+          checking = false
+        }
+      })
+    } catch {
+      reviewPoll = undefined
     }
     return next(e)
   })
@@ -1348,8 +1479,8 @@ async function drawPicture(P: Port, artifactId: string, { drawsPicture, showsScr
   if (!held || held.summary || held.artifactId !== artifactId || (await P.state.screen.get()) !== 'blueprint') return
   if (held.drawing?.groups.some(group => group.screenId)) return showsScreens ? K.loadScreen(P, drawsPicture) : undefined
   // Kana's own picture leads wherever the surface can draw it; the pane's cards are for where it cannot.
-  if (!drawsPicture || !PICTURE_TYPES.includes(held.artifactType) || held.picture || held.pictureNote) return
-  await K.loadPicture(P)
+  if ((!drawsPicture && !showsScreens) || !PICTURE_TYPES.includes(held.artifactType) || held.picture || held.pictureNote) return
+  await K.loadPicture(P, !drawsPicture)
 }
 
 /** What stands where a pressed button was until Kana has it. */
@@ -1485,7 +1616,7 @@ function translatedNote(els: Els, key: string, original: string): unknown {
 }
 
 /** One decision on its own card: the press sits by its title, what it approves under it. */
-function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, index: number, decisionLink?: string): unknown {
+function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, index: number, decisionLink?: string, openTask?: Press): unknown {
   const { Box, Text, Button, Markdown, Link } = els
   const messageId = review.messageId
   if (!messageId || !canDecide(action)) {
@@ -1499,6 +1630,9 @@ function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, ind
     )
   }
   const key = K.pressKey.decision(action)
+  if (openTask) return (
+    <Button key={'review-' + action.targetId} label={t('Review Journeys')} onPress={openTask} />
+  )
   return (
     <Box key={`a-${action.action}-${action.targetId}`} flexDirection="column" gap={1} borderStyle="round" borderColor="warning" paddingX={1}>
       <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1}>
@@ -1661,14 +1795,14 @@ function gapCard(els: Els, gap: KanaGap, index: number, answer: (gap: KanaGap, w
   )
 }
 
-function blueprintRow(els: Els, bp: KanaBlueprintRow, openBlueprint: (artifactId: string) => Press, key = `bp-${bp.artifactId}`): unknown {
+function blueprintRow(els: Els, bp: KanaBlueprintRow, openBlueprint: (artifactId: string) => Press, key = `bp-${bp.artifactId}`, total?: number): unknown {
   const { Button, Text } = els
   const { label, tone } = statusPill(bp.status)
   return (
     <Button key={key} plain onPress={openBlueprint(bp.artifactId)}>
-      {say(bp.title)} v{bp.version}{'  '}{inFlight.includes(K.pressKey.open(bp.artifactId))
+      {say(bp.title)}{total ? ' · ' + total : ''}{bp.version ? ' v' + bp.version : ''}{'  '}{inFlight.includes(K.pressKey.open(bp.artifactId))
         ? <Text dimColor>{t('Opening the Blueprint')}…</Text>
-        : <Text bold color={tone}>{tone === 'success' ? '✓ ' : tone === 'warning' ? '◉ ' : ''}{label}</Text>}
+        : bp.status && <Text bold color={tone}>{tone === 'success' ? '✓ ' : tone === 'warning' ? '◉ ' : ''}{label}</Text>}
       {bp.phase === 'baseline' ? <Text dimColor>{t(' · baseline')}</Text> : null}
     </Button>
   )
@@ -1790,6 +1924,7 @@ function newestWordsStep(steps: ReturnType<typeof stepsNow>, chat: KanaChat | nu
 }
 
 function sessionStepsView(els: Els, view: {
+  jumpToTask: (action: KanaHumanAction) => Press | undefined
   decisionLink?: string
   session: KanaSession
   /** The workspace's sessions, which show whether a Task planning started its task. */
@@ -1910,7 +2045,7 @@ function sessionStepsView(els: Els, view: {
           ) : null}
           {!count && !isNow && !holdsBlueprints ? <Text dimColor>{isQuiet ? t('Not started yet.') : t('Kana kept no message for this step.')}</Text> : null}
           {holdsAsks && asks.round ? (roundView(els, asks.round, view.picks) as never) : null}
-          {holdsAsks && view.review ? (asks.decisions.map((action, index) => decisionCard(els, view.review!, action, index, view.decisionLink)) as never) : null}
+          {holdsAsks && view.review ? (asks.decisions.map((action, index) => decisionCard(els, view.review!, action, index, view.decisionLink, view.jumpToTask(action))) as never) : null}
         </Box>
       </Box>
     )
@@ -1976,6 +2111,7 @@ function overviewView(els: Els, view: {
   chat: KanaChat | null
   rail: ReturnType<typeof phaseRail>
   busy: string
+  jumpToTask: (action: KanaHumanAction) => Press | undefined
   decisionLink?: string
   selection: Selection
   expanded: string[]
@@ -2024,7 +2160,7 @@ function overviewView(els: Els, view: {
               <Button key={`go-${item.key}`} label={inFlight.includes(K.pressKey.open(item.artifactId!)) ? `${t('Opening the Blueprint')}…` : t('Review')} onPress={view.openBlueprint(item.artifactId!)} />
             </Box>
           ))}
-          {review && decidable.map((action, index) => decisionCard(els, review, action, index, view.decisionLink) as never)}
+          {review && decidable.map((action, index) => decisionCard(els, review, action, index, view.decisionLink, view.jumpToTask(action)) as never)}
           {review && others.map((action, index) => decisionCard(els, review, action, decidable.length + index) as never)}
         </Box>
       )}
@@ -2075,6 +2211,7 @@ function blueprintView(
     showsCards: boolean
     /** The screen the Blueprint was opened from. */
     from: KanaScreen
+    back?: { label: string; press: Press }
   },
 ): { top: unknown; body: unknown } {
   const { Box, Text, Button, Markdown, Link, Input } = els
@@ -2094,12 +2231,13 @@ function blueprintView(
   const part = drawing?.groups[Math.min(view.group, drawing.groups.length - 1)]
   const shown = hasScreens ? part?.screenId : undefined
   const live = shown ? screens?.live[shown] : undefined
-  if (live?.shot && shown) {
+  if (Svg && live?.shot && shown) {
     // The words on the picture are drawn into it, so a translation that has landed is a new picture.
     const words = Object.fromEntries(apart(() => live.words.map(word => [word, say(word)] as const)).filter(([word, said]) => word !== said))
     const wordsIn = Object.keys(words).length ? textKey(JSON.stringify(words)) : ''
     if (wordsIn !== live.wordsIn) port?.after(0, () => void (port && K.dressScreen(port, shown, words, wordsIn)))
   }
+  const thumbnail = !Svg && bp.terminalImage && terminalPicture(els, bp.terminalImage, view.columns - 2, bp.title, 'bp-picture')
   const leadsWithPicture = Boolean(bp.picture && Svg)
   const zooms = (
     <Box key="zoom" flexDirection="row" gap={1}>
@@ -2117,7 +2255,8 @@ function blueprintView(
       <Text dimColor>{blueprintSummary(bp)}</Text>
       {canApproveBlueprint(bp) ? (translatedNote(els, 'bp-translated', bp.markdown) as never) : null}
       <Box flexDirection="row" flexWrap="wrap" gap={1}>
-        {view.from === 'steps' || view.from === 'review'
+        {view.back ? <Button key="back" label={view.back.label} dimColor onPress={view.back.press} />
+          : view.from === 'steps' || view.from === 'review'
           ? <Button key="back" label={t('‹ Back to the session')} dimColor onPress={go(view.from, view.from === 'steps' ? K.loadChat : K.loadOverview)} />
           : <Button key="back" label={t('‹ Outcomes')} dimColor onPress={go('sessions', K.loadSessions)} />}
         {canApproveBlueprint(bp) && view.decisionLink !== undefined ? browserReview(els, view.decisionLink, 'blueprint') : canApproveBlueprint(bp) && inFlight.includes(K.pressKey.approval(bp)) ? (
@@ -2146,7 +2285,7 @@ function blueprintView(
             onSubmit={words => void (port && K.askAbout(port, bp, view.selection, part && !leadsWithPicture ? part.title : '', words))} />
             : <Text dimColor>{t('Open a session for this Outcome to ask about the Blueprint.')}</Text>}
         </Box>
-        {bp.picture && Svg ? (
+        {thumbnail || (bp.picture && Svg ? (
           <Box key="picture-box" flexDirection="column">
             {zooms}
             <Box overflowX="scroll">
@@ -2157,8 +2296,8 @@ function blueprintView(
           <Text dimColor>{t("Kana's picture of this Blueprint shows in the desktop app and on the phone; the terminal draws its text.")}</Text>
         ) : isPictured && Svg && !bp.pictureNote ? (
           <Button key="picture" label={t("Show Kana's own picture")} onPress={act(P => K.loadPicture(P))} />
-        ) : null}
-        {hasScreens && live?.shot ? zooms : null}
+        ) : null)}
+        {hasScreens && live?.shot && Svg ? zooms : null}
         {leadsWithPicture && drawing ? (
           <Button key="cards" plain onPress={act(P => P.state.showsCards.set(is => !is))}>{view.showsCards ? '▾ ' : '▸ '}{t('The same as cards')}</Button>
         ) : null}
@@ -2170,6 +2309,7 @@ function blueprintView(
             if (hasScreens && view.showsScreens) await K.loadScreen(P, view.drawsPicture)
           }),
           live,
+          terminal: !Svg,
           zoom: view.zoom,
           onTry: async (what, isShown = false) => {
             if (port && shown) await K.tryScreen(port, shown, what, isShown)

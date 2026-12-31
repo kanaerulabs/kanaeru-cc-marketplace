@@ -31,7 +31,7 @@ import type {
 } from '../types'
 import { drawBlueprint } from './blueprint-draw'
 import { blueprintMarkdown, words } from './blueprint-text'
-import { isRecord, list, readMessageStep, readSessionSteps, talkSteps, text } from './steps'
+import { internalReview, isRecord, list, readMessageStep, readSessionSteps, talkSteps, text } from './steps'
 import type { Json } from './steps'
 import { decisionTitle, t, tr } from './text'
 import type { TextKey } from './text'
@@ -56,6 +56,9 @@ const DIGEST = /^[a-f0-9]{64}$/
  * app-only tools the client server lists for an MCP Apps host.
  */
 export const HUMAN_ONLY_TOOLS = [
+  'kanaeru_prepare_review_decision',
+  'kanaeru_submit_review_decision',
+  'kanaeru_read_review_screen',
   'kanaeru_prepare_human_action',
   'kanaeru_submit_human_action',
   'kanaeru_prepare_blueprint_approval',
@@ -288,7 +291,7 @@ export function readSessions(data: Json, conversationId: string, readAt: number)
     throw new Error(t('Kana answered for another workspace.'))
   const items: KanaSession[] = list(data.sessions)
     .flatMap(raw => {
-      if (!isRecord(raw) || !text(raw.id)) return []
+      if (!isRecord(raw) || !text(raw.id) || internalReview(raw.sessionType)) return []
       const target = raw.runtimeSelection
       const runtime = isRecord(target) && text(target.machineId) && text(target.runtimeType)
         ? { machineId: text(target.machineId), runtimeType: text(target.runtimeType), model: text(target.model),
@@ -393,7 +396,8 @@ function tabsOf(oldestFirst: readonly KanaSession[]): SessionTab[] {
  * (its PR Care inside it), Retro.
  */
 /** `known`: the workspace's Outcomes from its overview; one with no session yet follows the rest, with no tabs and its phase as status. */
-export function workspaceMap(sessions: readonly KanaSession[], known: readonly { outcomeId: string; name: string; phase: string }[] = []): WorkspaceMap {
+export function workspaceMap(roster: readonly KanaSession[], known: readonly { outcomeId: string; name: string; phase: string }[] = []): WorkspaceMap {
+  const sessions = roster.filter(item => !internalReview(item.sessionType))
   const oldestFirst = [...sessions].reverse()
   const loose = oldestFirst.filter(item => !item.outcomeId)
   const rank = (type: string) => (WORKSPACE_SESSIONS.includes(type) ? WORKSPACE_SESSIONS.indexOf(type) : WORKSPACE_SESSIONS.length)
@@ -431,7 +435,8 @@ export function tabsBeside(map: WorkspaceMap, inView: KanaSession | undefined): 
  * A Koa is always active while it supervises, so it is the current session
  * only when nothing else of the run is: an Outcome opens on its live step.
  */
-export function currentSession(sessions: readonly KanaSession[]): KanaSession | undefined {
+export function currentSession(roster: readonly KanaSession[]): KanaSession | undefined {
+  const sessions = roster.filter(item => !internalReview(item.sessionType))
   const run = sessions.filter(session => session.sessionType !== 'koa')
   return run.find(session => session.status === 'active') ?? sessions.find(session => session.status === 'active') ?? run[0] ?? sessions[0]
 }
@@ -448,8 +453,11 @@ export type SendTarget = { session: KanaSession; movedFrom?: string } | { refuse
  * the message to its Outcome's open session, and says so. With none open,
  * nothing is sent: guessing another Outcome's session would misroute it.
  */
-export function sendTarget(selection: KanaSelection, sessions: readonly KanaSession[]): SendTarget {
-  const chosen = sessions.find(item => item.id === selection.kanaSessionId)
+export function sendTarget(selection: KanaSelection, roster: readonly KanaSession[]): SendTarget {
+  const sessions = roster.filter(item => !internalReview(item.sessionType))
+  const chosen = roster.find(item => item.id === selection.kanaSessionId)
+  if (internalReview(selection.sessionType) || internalReview(chosen?.sessionType))
+    return { refused: t('This session ended. Choose an active session.') }
   if (chosen && !FINISHED_SESSION.has(chosen.status)) return { session: chosen }
   const title = chosen?.title ?? selection.sessionTitle ?? t('This session')
   const sameOutcome = (item: KanaSession) => (item.outcomeId ?? null) === (chosen?.outcomeId ?? selection.outcomeId ?? null)
@@ -551,7 +559,7 @@ export function readMessages(data: Json, conversationId: string, kanaSessionId: 
       (text(data.kanaSessionId) && text(data.kanaSessionId) !== kanaSessionId))
     throw new Error(t('Kana answered for another session.'))
   const messages: KanaMessage[] = list(data.messages).flatMap(raw => {
-    if (!isRecord(raw) || !text(raw.id)) return []
+    if (!isRecord(raw) || !text(raw.id) || internalReview(raw.sessionType)) return []
     return [{
       id: text(raw.id),
       sender: raw.senderType === 'kana' ? 'kana' : 'person',
@@ -843,7 +851,7 @@ function blueprintRow(artifact: Json): KanaBlueprintRow {
   return {
     artifactId: text(artifact.artifactId),
     artifactType: text(artifact.artifactType),
-    title: artifactTypeLabel(text(artifact.artifactType)),
+    title: [artifactTypeLabel(text(artifact.artifactType)), text(artifact.conceptPath)].filter(Boolean).join(' · '),
     version: Number(artifact.version) || 0,
     status: text(artifact.status),
     ...(text(artifact.phase) ? { phase: text(artifact.phase) } : {}),
@@ -1055,7 +1063,7 @@ export function readPicture(data: Json, blueprint: KanaBlueprint): { picture?: K
   if (data.kind !== 'blueprint-artifact' || data.artifactId !== blueprint.artifactId) return { note: t('Kana drew another Blueprint.') }
   if (Number(data.version) !== blueprint.version) return { note: t("Kana's picture is of v{0}; reopen the Blueprint to see the newest revision.", String(data.version)) }
   const html = typeof data.html === 'string' ? data.html : ''
-  const template = /<template id="kana-picture">([\s\S]*?)<\/template>/.exec(html)?.[1] ?? ''
+  const template = /<template id="kana-picture"(?: data-heading="[^"]*")?>([\s\S]*?)<\/template>/.exec(html)?.[1] ?? ''
   const svg = /<svg[\s\S]*<\/svg>/.exec(template)?.[0]
   if (!svg) return { note: t('Kana has no picture for a {0} Blueprint; its text is above.', artifactTypeLabel(blueprint.artifactType)) }
   if (svg.length > 131_000) return { note: t('The picture is too large to draw here; its text is above.') }

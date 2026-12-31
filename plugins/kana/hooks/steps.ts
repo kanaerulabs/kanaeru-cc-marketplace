@@ -20,6 +20,9 @@ export const isRecord = (value: unknown): value is Json => typeof value === 'obj
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 export const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 
+/** A Blueprint reviewer works inside its parent session. Keep future public phases visible. */
+export const internalReview = (type: unknown) => text(type) === 'artifact-review'
+
 /** Sessions Kana tracks steps for, in the order an Outcome runs them. */
 export const TRACKED_SESSIONS: readonly string[] = ['planning', 'review', 'task-planning', 'task-execution', 'pr-babysitter', 'retro']
 /** Sessions with no steps of their own: the pane draws their talk as one step. */
@@ -43,8 +46,9 @@ export function sessionInView(
   chat: KanaChat | null | undefined,
 ): KanaSession | undefined {
   const id = selection?.kanaSessionId
-  if (!selection || !id) return undefined
+  if (!selection || !id || internalReview(selection.sessionType)) return undefined
   const listed = sessions?.conversationId === selection.conversationId ? sessions.items.find(item => item.id === id) : undefined
+  if (internalReview(listed?.sessionType)) return undefined
   const session: KanaSession = listed ?? {
     id,
     title: selection.sessionTitle || 'Session',

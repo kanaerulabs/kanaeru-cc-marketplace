@@ -70,6 +70,17 @@ Run `/kana theme` to see your current palette. Changes apply to the Kana pane an
 | `/kana theme iris` | Violet and rose on dark backgrounds |
 | `/kana theme matrix` | Green on dark backgrounds with distinct warning and error colors |
 
+## Review one Journey
+
+In Planning or Review, open **Outcome** to see the goal and its Blueprints. **Questions** shows what still needs an answer. **Tasks** groups Journey cards by Task.
+
+1. Choose a Task. When a Journey includes a screen, its card shows a preview. Select **Enlarge** to browse the screens. Desktop can show the picture. A terminal shows the layout with text and controls.
+2. Select **Look inside** to check requirements, steps and scenarios. Expand **Under the hood** to see the related Blueprints. Select a name to open the full revision. **Back to the Journey** returns you to the same card.
+3. If Kana asks you to **Confirm Journey list**, check that the Task includes the right Journeys. This records the list only.
+4. Choose **Approve** on a card to approve just that Journey. To request a change, flag a scenario or write a note and choose **Send back**.
+
+On supported servers, the pane saves each decision under your signed-in account. Starting execution requires a separate decision. If a card changes while you review it, refresh and check the new revision.
+
 ## Review a decision
 
 Use the button in **Waiting on you** to jump to the exact question or decision. Select **↑ Back to top** to return to the start.
@@ -86,7 +97,7 @@ Use `/kana decide` to list pending decisions and `/kana refresh` to reload the v
 
 Already using a named connection? Keep the default URL and select its name in **Existing MCP server name**. You do not need to register the same URL twice.
 
-For a new connection, ask your administrator for the complete HTTPS MCP URL, including the path. Keep it private. Never include a password, token, query or fragment. Claude Code can connect before plugins load, so check the URL before saving it. Install the marketplace as above. If your shell already has the address in `KANA_MCP_URL`, install with this command.
+For a single-tenant connection, replace the path in your Kana web address with `/orc/mcp/client`. For example, `https://team.example.com/login` becomes `https://team.example.com/orc/mcp/client`. Use your own hostname. If your organization supplied a separate MCP endpoint, use that exact URL. Keep it private. Never include a password, token, query or fragment. Claude Code can connect before plugins load, so check the URL before saving it. Install the marketplace as above. If your shell already has the address in `KANA_MCP_URL`, install with this command.
 
 ```sh
 claude plugin install kana@kanaeru-cc-marketplace --config mcp_url="${KANA_MCP_URL:?Set KANA_MCP_URL first}" --config server=auto
@@ -118,6 +129,7 @@ These tools use the selected Kana MCP connection. Claude Code handles authentica
 | Setup, machine selection or source search | `kanaeru_get_workspace_creation_context`, `kanaeru_list_context_sources` |
 | Open, refresh, restore or poll a workspace | `kanaeru_list_conversations`, `kanaeru_read_workspace_overview`, `kanaeru_list_sessions`, `kanaeru_list_session_messages`, `kanaeru_list_understanding_gaps`, `kanaeru_get_contextual_ui`, `kanaeru_read_app_capabilities` |
 | Inspect work, questions or a Blueprint | `kanaeru_read_task`, `kanaeru_read_outcome`, `kanaeru_list_outcome_tasks`, `kanaeru_prepare_question_round`, `kanaeru_open_artifact`, `kanaeru_render_blueprint_artifact` |
+| Review Journey cards | `kanaeru_read_review`, `kanaeru_read_review_screen`, `kanaeru_prepare_review_decision`, `kanaeru_submit_review_decision` |
 | Start a workspace or attach a source | `kanaeru_create_workspace`, `kanaeru_attach_context_source` |
 | Send, reply or follow a response | `kanaeru_send_message`, `kanaeru_answer_question_round`, `kanaeru_answer_understanding_gap`, `kanaeru_wait_for_response`. After the last open question, the pane can tell the selected Outcome session that you answered. |
 | Press an approval button | `kanaeru_prepare_human_action`, `kanaeru_prepare_blueprint_approval`. On servers that return a private ticket, the pane can call `kanaeru_submit_human_action` or `kanaeru_approve_blueprint` for that decision. |
