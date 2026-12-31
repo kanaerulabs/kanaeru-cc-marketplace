@@ -134,7 +134,7 @@ The main Claude prompt also accepts `@kana <your message>`. The mod stops that p
 ### [Pick up where you left off](#pick-up-where-you-left-off)
 
 - Run `/kana inbox` to see open questions and understanding gaps across the loaded workspaces. Open a card to read its session. Use **Read more** and **Inbox** to check more workspaces. Review decisions in their own session.
-- Press **Answer Kana** in Desktop to bring the choices to the top of the pane. Your direct message appears as soon as you send it. The pane keeps unsent text separately for each session while Claude Code stays open. **New reply** takes you to the latest messages.
+- Press **Answer Kana** in Desktop to scroll to the question and its choices. Your direct message appears as soon as you send it. The pane keeps unsent text separately for each session while Claude Code stays open. **New reply** takes you to the latest messages.
 
 ### [Review a decision](#review-a-decision)
 
@@ -147,6 +147,8 @@ Press **Review Architecture** or another Blueprint in **Waiting on you**. The pa
 - **Roadmap items, chore scope, Task breakdown and Task journeys** — On supported servers, review the details and approve in the pane with your signed-in account.
 - **Execution** — Confirm in the browser with the same account when prompted. Check the runtime before approving execution, which can start work.
 - **Local delivery and Retro** — Open the same Outcome in the Kana web app. Review the delivery and sign off there. Choose **Start retrospective** to start Retro, or **Finish outcome** if the Outcome skips Retro. The pane cannot sign off local delivery or start Retro.
+
+**Missing an approval tool?** Start a new Claude Code session. Run `/kana` and reopen the same workspace and Kana session. Claude Code can keep an old tool list after a server update. Check the decision status and press **Approve** again only if it is still pending.
 
 If you see **Confirm in your browser**, the decision is still pending. This can also happen for Blueprints on older or dedicated servers. Keep the link private. If the link expires or your server has been updated, select **Refresh review**. Check the latest revision before approving. Refreshing alone cannot approve it. If you see **Review in Kana**, open the same session in the web app. After confirming, press **Refresh** in the pane.
 
@@ -209,6 +211,12 @@ Run `/kana theme` to see your current palette. Changes apply to the Kana pane an
 Watch installation through Planning in the player, or choose Wide for the full window. All four walkthroughs use the same staging example, Pebble Timer. The Antigravity video shows Claude Code in its terminal. Sign-in details are omitted. Approvals in these recordings used the Kana CLI.
 
 ### [Terminal](#terminal)
+
+[Watch a notification jump and an in-pane Task journeys approval · 0:14](media/0.3.13/terminal-review.mp4)
+
+Recorded on staging with Kana 0.3.13 in Claude Code. Yellow marks the buttons. Green marks the saved decision. Execution stays pending.
+
+![The notification opens the exact review and the pane confirms the saved decision](media/0.3.13/terminal-review.gif)
 
 <details>
 <summary>Watch here · 1:37</summary>
