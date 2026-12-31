@@ -425,6 +425,8 @@ const JA = {
   'Those decisions belong to another reply.': 'その決定事項は別の返信のものです。',
   'Approve': '承認',
   'This session cannot use {1} on {0}. Check the connection in /mcp or start a new Claude Code session.': 'このセッションでは {0} の {1} を利用できません。/mcp で接続を確認するか、Claude Code で新しいセッションを開始してください。',
+  'This Blueprint changed. Refresh before reviewing it again.': 'ブループリントが変更されました。更新してからもう一度確認してください。',
+  'No decision was sent. Refresh the review. If this happens again, start a new Claude Code session and reopen the same review with /kana.': '判断は送信されていません。レビューを更新してください。再び発生した場合は、Claude Code で新しいセッションを開始し、/kana で同じレビューを開き直してください。',
   'Kana did not prepare this decision. Refresh before retrying.': 'Kanaがこの決定を準備しませんでした。更新してから、もう一度お試しください。',
   'What Kana prepared differs from what you saw. Refresh before retrying.': 'Kanaが準備した内容が、表示されていた内容と異なります。更新してから、もう一度お試しください。',
   'Kana could not prepare this approval. Nothing was sent. Refresh the review and try again.': '承認の準備ができませんでした。送信はしていません。レビューを更新して再試行してください。',

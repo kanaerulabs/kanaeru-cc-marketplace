@@ -19,7 +19,7 @@ export async function decideJourney(P: Port, request: Decision): Promise<boolean
     await P.state.layers.set(held => held && sameLayer(held, view) ? { ...held, stale: true } : held)
     await P.state.notice.set(() => sent
       ? t('Kana did not confirm the decision. Refresh to see whether it was recorded.')
-      : t('Kana did not prepare this decision. Refresh before retrying.'))
+      : t('No decision was sent. Refresh the review. If this happens again, start a new Claude Code session and reopen the same review with /kana.'))
   }
   const pressed = await once(P, 'journey-review', async () => {
     try {

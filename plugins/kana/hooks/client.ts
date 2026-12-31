@@ -1734,16 +1734,21 @@ async function blueprintOf(P: Port, outcomeId: string, artifactId: string): Prom
   return readBlueprint(payload(result, tool), outcomeId, artifactId)
 }
 
+async function resetBlueprintView(P: Port, opened: KanaBlueprint) {
+  await P.state.blueprintPage.set(() => 0)
+  await P.state.blueprintGroup.set(() => 0)
+  await P.state.showsCards.set(() => false)
+  await P.state.zoom.set(() => 1)
+  // The drawing leads: under it, the text is headings to open.
+  await P.state.blueprintSection.set(() => (opened.drawing ? -1 : 0))
+}
+
 async function readAndShow(P: Port, read: { artifactId: string }, selection: KanaSelection, of?: string, link?: LayerLink): Promise<void> {
   const { artifactId } = read
   const held = await P.state.review.get()
   const scope = scopeOf(selection)
   const outcomeId = of ?? (inScope(scope, held) ? held?.outcomeId : undefined) ?? selection.outcomeId
   if (!outcomeId) return
-  await P.state.blueprintPage.set(() => 0)
-  await P.state.blueprintGroup.set(() => 0)
-  await P.state.showsCards.set(() => false)
-  await P.state.zoom.set(() => 1)
   const opened = await step(P, t('Opening the Blueprint'), async () => {
     try {
       return await blueprintOf(P, outcomeId, artifactId)
@@ -1761,8 +1766,7 @@ async function readAndShow(P: Port, read: { artifactId: string }, selection: Kan
     const { snapshot, taskId, journeyId } = link.view
     opened.layerReturn = { key: link.key, snapshot, taskId, journeyId }
   }
-  // The drawing leads: under it, the text is headings to open.
-  await P.state.blueprintSection.set(() => (opened.drawing ? -1 : 0))
+  await resetBlueprintView(P, opened)
   await P.state.blueprint.set(current => P.openingBlueprint === read ? opened : current)
   const from = await P.state.screen.get()
   if (from !== 'blueprint') await P.state.blueprintFrom.set(() => from)
@@ -1923,13 +1927,16 @@ async function approvalIssue(P: Port, held: KanaBlueprint, selection: KanaSelect
     return t('The Blueprint changed since you pressed Approve v{0}. Review the revision shown now.', held.version)
 }
 
-// A lost receipt does not tell us if the write committed. Read once, never
-// resubmit, and report the current status without attributing it to this click.
-async function checkApproval(P: Port, held: KanaBlueprint, error: unknown) {
+// A rejected snapshot and a lost receipt both need a fresh read. Never
+// retry a write or attribute an approval found on the server to this click.
+async function checkApproval(P: Port, held: KanaBlueprint, error: unknown, submitted: boolean) {
   const saved = await blueprintOf(P, held.outcomeId, held.artifactId).catch(() => undefined)
-  if (!saved || !Number.isSafeInteger(saved.version) || saved.version < held.version || !saved.status ||
-      (saved.status === 'approved' && saved.version === held.version))
-    return { blueprint: { ...held, digest: undefined, status: 'unknown' }, notice: t('Approval status unknown. Refresh to check the saved Blueprint.') }
+  if (!saved || saved.artifactType !== held.artifactType || !Number.isSafeInteger(saved.version) || saved.version < held.version ||
+      !saved.status || ((!submitted || saved.status === 'approved') && saved.version === held.version))
+    return { blueprint: { ...held, digest: undefined, status: 'unknown' }, notice: submitted
+      ? t('Approval status unknown. Refresh to check the saved Blueprint.')
+      : t('This Blueprint changed. Refresh before reviewing it again.') }
+  saved.layerReturn = held.layerReturn
   if (saved.status === 'approved')
     return { blueprint: saved, notice: t('Kana shows {0} v{1} as approved. Execution approval stays separate.', tr(saved.title), saved.version) }
   if (saved.status === 'pending-review' && saved.version === held.version && saved.digest === held.digest)
@@ -1948,20 +1955,25 @@ async function approve(P: Port, held: KanaBlueprint, selection: KanaSelection): 
       await P.state.screen.get() === 'blueprint' && matches(await P.state.blueprint.get())
   }
   const result = await step(P, t('Preparing {0} v{1}', tr(held.title), held.version), async () => {
-    const preparation = await call(P, 'kanaeru_prepare_blueprint_approval', asked)
-    const widgetBlueprintApprovalTicket = readPreparation(preparation, 'kanaeru/blueprintApprovalTicket', 'kanaeru-blueprint-approval-prepared', asked)
-    if (typeof widgetBlueprintApprovalTicket !== 'string') return { blueprint: { ...held, ...widgetBlueprintApprovalTicket }, notice: '' }
-    if (held.confirmUrl || !asked.paneReviews) throw new Error(t('Refresh the review before approving.'))
-    const issue = await approvalIssue(P, held, selection)
-    if (issue) throw new Error(issue)
+    let submitted = false
     try {
+      const preparation = await call(P, 'kanaeru_prepare_blueprint_approval', asked)
+      const widgetBlueprintApprovalTicket = readPreparation(preparation, 'kanaeru/blueprintApprovalTicket', 'kanaeru-blueprint-approval-prepared', asked)
+      if (typeof widgetBlueprintApprovalTicket !== 'string') return { blueprint: { ...held, ...widgetBlueprintApprovalTicket }, notice: '' }
+      if (held.confirmUrl || !asked.paneReviews) throw new Error(t('Refresh the review before approving.'))
+      const issue = await approvalIssue(P, held, selection)
+      if (issue) throw new Error(issue)
+      submitted = true
       const version = readBlueprintApproval(await data(P, 'kanaeru_approve_blueprint', { ...asked, widgetBlueprintApprovalTicket }), held)
       return {
         blueprint: { ...held, digest: undefined, version, status: 'approved' },
         notice: t('{0} v{1} approved. Saved as v{2}. Execution approval stays separate.', tr(held.title), held.version, version),
       }
     } catch (error) {
-      if (await stillHere()) return checkApproval(P, held, error)
+      // Only this server refusal supersedes a displayed snapshot. Keep
+      // ordinary connection and preparation errors on their existing path.
+      if (!submitted && !(error instanceof Error && error.message.includes('The displayed Blueprint snapshot changed or is not pending review'))) throw error
+      if (await stillHere()) return checkApproval(P, held, error, submitted)
     }
   })
   if (!result || !(await stillHere())) return
@@ -1973,7 +1985,12 @@ async function approve(P: Port, held: KanaBlueprint, selection: KanaSelection): 
   if (!shown || !isSame(shown, blueprint) || shown.status !== blueprint.status || shown.digest !== blueprint.digest) return
   if (!notice || await P.state.screen.get() !== 'blueprint' || !(await isCurrent(P, selection))) return
   await P.state.notice.set(() => notice)
-  if (blueprint.status === 'approved' && await P.state.layers.get()) await loadLayers(P)
+  const changed = blueprint.version !== held.version
+  if (changed && blueprint.status !== 'approved') {
+    await resetBlueprintView(P, blueprint)
+    await P.top()
+  }
+  if (changed && await P.state.layers.get()) await loadLayers(P)
   if (blueprint.status === 'approved') P.toast(t('Kana: {0} approved', tr(blueprint.title)))
   // Keep other waiting items, including actions from a newer reply.
   await P.state.review.set(review =>
