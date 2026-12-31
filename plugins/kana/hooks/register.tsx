@@ -339,8 +339,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   const reply = questionSource(chat)
   const heldRound = ofSelection(await read($, roundAtom))
   const picks = await read($, picksAtom)
-  const pendingRound = heldRound && reply && heldRound.messageId === reply.id ? heldRound : null
-  const { atHeader, round } = focusedQuestion(surface, screen, pendingRound, picks)
+  const round = heldRound && reply && heldRound.messageId === reply.id ? heldRound : null
   const outcomeId = review?.outcomeId ?? selection?.outcomeId
   const heldDelivery = await read($, deliveryAtom)
   const delivery = heldDelivery && outcomeId && heldDelivery.outcomeId === outcomeId ? heldDelivery : null
@@ -374,6 +373,12 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       () => $.ui.scroll({ in: 'kana', to, ...(to === 'end' ? {} : { block: 'start' as const }) }),
       () => $.clock.sleep(SCROLL_RETRY_MS),
     ).catch(() => undefined)
+  // Focus waits for the card to mount. Never focus an answer or approval:
+  // Enter on the destination must not record a decision.
+  const revealCard = async (key: string) => {
+    await $.ui.focus({ requestId: 'kana', key: 'top-' + key }).catch(() => undefined)
+    await scrollTo({ key })
+  }
   const expanded = await read($, expandedAtom)
   const olderShown = await read($, olderShownAtom)
   const openBlueprint = (artifactId: string) =>
@@ -422,11 +427,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
     const gapsInView = heldGaps && selection && heldGaps.conversationId === selection.conversationId && outcomeInView ? heldGaps.byOutcome[outcomeInView] ?? [] : []
     const allWaiting = waitingOnYou(review, round, gapsInView)
     const waiting = allWaiting.filter(item =>
-      !(screen === 'blueprint' && item.kind === 'blueprint' && item.artifactId === heldBlueprint?.artifactId) &&
-      // Kana's question and decisions stay in the bar on the steps screen too:
-      // hiding them there left the person blocked with nothing above the steps
-      // saying so (2026-12-18). The press scrolls to them under their step.
-      !(screen === 'review' && item.kind === 'decision'))
+      !(screen === 'blueprint' && item.kind === 'blueprint' && item.artifactId === heldBlueprint?.artifactId))
     const first = waiting[0]
     // The press opens the step that holds what waits, even one the person folded.
     const openAsks = async (P: Port) => {
@@ -439,17 +440,13 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       ? first.kind === 'gap'
         ? act(async P => {
           await K.showGaps(P, first.outcomeId!)
-          scrollTo({ key: `tree-q-${first.outcomeId}` })
+          await revealCard(`gap-${gapsInView[0]!.gapId}`)
         })
         : first.kind === 'round'
         ? act(async P => {
           await K.show(P, hasSteps ? 'steps' : 'review')
           await openAsks(P)
-          // Desktop can accept a scroll without moving the outer pane.
-          // Put the same controls where the person just clicked.
-          if (surface === 'desktop' && round)
-            await P.state.picks.set(held => held?.binding === round.binding ? { ...held, atHeader: true } : held)
-          await scrollTo({ key: 'round' })
+          await revealCard('round')
         })
         : first.kind === 'blueprint'
           ? openBlueprint(first.artifactId!)
@@ -457,7 +454,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
             await K.show(P, hasSteps ? 'steps' : 'review')
             await openAsks(P)
             const action = review?.actions.find(item => `decision-${item.action}-${item.targetId}` === first.key)
-            if (action) scrollTo({ key: `a-${action.action}-${action.targetId}` })
+            if (action) await revealCard(`a-${action.action}-${action.targetId}`)
           })
       : undefined
     return { first, allWaiting, lead }
@@ -510,15 +507,14 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           </Box>
           {!isNarrow && actions}
         </Box>
-        {atHeader && pendingRound ? roundView(els, pendingRound, picks) as never : null}
-        {!atHome && !atHeader && first && lead && (
+        {!atHome && first && lead && (
           <Box key="waiting" flexDirection="column" borderStyle="round" borderColor="warning" paddingX={1}>
             <Text wrap="truncate-end">
               <Text bold color="warning">{allWaiting.length > 1 ? t('Waiting on you · {0}', allWaiting.length) : t('Waiting on you')}</Text>
               {'  '}{first.title}<Text dimColor> · {first.detail}</Text>
             </Text>
             <Box flexDirection="row" flexWrap="wrap" gap={1}>
-              <Button key="waiting-primary" label={first.kind === 'blueprint' && inFlight.includes(K.pressKey.open(first.artifactId!)) ? `${t('Opening the Blueprint')}…` : first.actionLabel} variant="primary" autoFocus onPress={lead} />
+              <Button key="waiting-primary" label={first.kind === 'blueprint' && inFlight.includes(K.pressKey.open(first.artifactId!)) ? `${t('Opening the Blueprint')}…` : first.actionLabel} variant="primary" onPress={lead} />
               {allWaiting.length > 1 && !hasSteps && screen !== 'review' && (
                 <Button key="waiting-all" label={t('All {0} on Overview', allWaiting.length)} dimColor onPress={go('review', K.loadOverview)} />
               )}
@@ -1078,6 +1074,7 @@ export const register: Register = (on, options) => {
         const connection = await $.mcp.connect('kanaeru')
         return connection.isConnected ? connection.server : undefined
       },
+      top: () => $.ui.scroll({ in: 'kana', to: 'start' }).catch(() => undefined),
       tools: () => $.tool.list(),
       now: () => $.clock.now(),
       toast: text => $.ui.toast(text),
@@ -1361,10 +1358,8 @@ function sendingLine(els: Els, key: string, label: string): unknown {
   return <Text key={key} dimColor>{label}…</Text>
 }
 
-function focusedQuestion(surface: string, screen: KanaScreen, round: KanaRound | null, picks: KanaPicks | null) {
-  const atHeader = surface === 'desktop' && (screen === 'steps' || screen === 'review') &&
-    Boolean(round && picks?.binding === round.binding && picks.atHeader)
-  return { atHeader, round: atHeader ? null : round }
+function backToTop({ Button }: Els, key: string) {
+  return <Button key={'top-' + key} plain dimColor label={t('↑ Back to top')} onPress={act(P => P.top())} />
 }
 
 function visibleTurn(turn: KanaTurn | null, now: number) {
@@ -1429,7 +1424,10 @@ function roundView(els: Els, round: KanaRound, chosen: KanaPicks | null): unknow
   const isLast = at === round.questions.length - 1
   return (
     <Box key="round" flexDirection="column" gap={1} borderStyle="round" borderColor="claude" paddingX={1}>
-      <Text bold color="claude">{round.questions.length > 1 ? t('Kana asks {0} questions', round.questions.length) : t('Kana asks')}</Text>
+      <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
+        <Text bold color="claude">{round.questions.length > 1 ? t('Kana asks {0} questions', round.questions.length) : t('Kana asks')}</Text>
+        {backToTop(els, 'round')}
+      </Box>
       {round.questions.length > 1 && (
         <Box key="round-tabs" flexDirection="row" flexWrap="wrap" columnGap={2}>
           {round.questions.map((item, index) => {
@@ -1505,11 +1503,13 @@ function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, ind
     <Box key={`a-${action.action}-${action.targetId}`} flexDirection="column" gap={1} borderStyle="round" borderColor="warning" paddingX={1}>
       <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1}>
         <Text bold>{decisionTitle(action.title, say)}</Text>
+        {backToTop(els, `a-${action.action}-${action.targetId}`)}
         {/* Bound to the decision as drawn: its key names it and its digest,
             and the press sends exactly what this card shows. */}
         {decisionLink !== undefined ? browserReview(els, decisionLink, key) : inFlight.includes(key)
           ? (sendingLine(els, `${key}-sending`, t('Preparing: {0}', tr(action.buttonLabel))) as never)
-          : <Button key={key} label={action.confirmUrl ? t('Get a new link') : tr(action.buttonLabel)} variant="primary"
+          : action.confirmUrl ? <Button key={'refresh-' + key} label={t('Refresh review')} onPress={act(K.loadReview)} />
+          : <Button key={key} label={tr(action.buttonLabel)} variant="primary"
               onPress={act(P => K.decide(P, { source: { conversationId: review.conversationId, kanaSessionId: review.kanaSessionId, messageId }, action }))} />}
       </Box>
       {action.confirmUrl && <Link key={'confirm-' + key} href={action.confirmUrl} label={t('Review and confirm in your browser')} />}
@@ -1637,7 +1637,10 @@ function gapCard(els: Els, gap: KanaGap, index: number, answer: (gap: KanaGap, w
   const picks = [...gap.suggestions].sort((a, b) => Number(b.isRecommended) - Number(a.isRecommended))
   return (
     <Box key={`gap-${gap.gapId}`} flexDirection="column" gap={1} borderStyle="round" borderColor="warning" paddingX={1}>
-      <Text bold>{index + 1}. {say(gap.question)}</Text>
+      <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
+        <Text bold>{index + 1}. {say(gap.question)}</Text>
+        {backToTop(els, `gap-${gap.gapId}`)}
+      </Box>
       {gap.description ? <Text dimColor>{say(gap.description)}</Text> : null}
       {gap.context ? <Text dimColor>{t('What it changes: ')}{say(gap.context)}</Text> : null}
       {inFlight.includes(K.pressKey.gap(gap.outcomeId, gap.gapId))
@@ -2120,7 +2123,8 @@ function blueprintView(
         {canApproveBlueprint(bp) && view.decisionLink !== undefined ? browserReview(els, view.decisionLink, 'blueprint') : canApproveBlueprint(bp) && inFlight.includes(K.pressKey.approval(bp)) ? (
           sendingLine(els, 'approve-bp-sending', t('Preparing {0} v{1}', say(bp.title), bp.version)) as never
         ) : canApproveBlueprint(bp) ? (
-          <Button key={`approve-bp-v${bp.version}-${(bp.digest ?? '').slice(0, 12)}`} label={bp.confirmUrl ? t('Get a new link') : t('Approve v{0}', bp.version)} variant="primary" onPress={act(P => K.approveBlueprint(P, bp, view.selection))} />
+          bp.confirmUrl ? <Button key="refresh-blueprint" label={t('Refresh review')} onPress={act(P => K.openBlueprint(P, bp.artifactId, bp.outcomeId))} /> :
+          <Button key={`approve-bp-v${bp.version}-${(bp.digest ?? '').slice(0, 12)}`} label={t('Approve v{0}', bp.version)} variant="primary" onPress={act(P => K.approveBlueprint(P, bp, view.selection))} />
         ) : bp.summary ? (
           <Text color="warning">{t('Read-only summary. Open the full Blueprint in Kanaeru to approve it.')}</Text>
         ) : bp.status === 'unknown' ? (

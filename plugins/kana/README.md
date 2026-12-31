@@ -72,9 +72,11 @@ Run `/kana theme` to see your current palette. Changes apply to the Kana pane an
 
 ## Review a decision
 
+Use the button in **Waiting on you** to jump to the exact question or decision. Select **↑ Back to top** to return to the start.
+
 Review the details in the Kana pane, including the revision and any runtime shown. On connections that support pane approvals, **one press records your decision** through your signed-in Kana MCP connection. Approving a Blueprint leaves execution pending. Approving execution or starting Retro can start work on the displayed runtime.
 
-If your server requires browser confirmation, the pane shows a private link after you press the button. The decision stays pending until you confirm in your browser with the same account. Never share the link. If it expires, select **Get a new link**. If you see **Review in Kana**, open the session in your Kana deployment. After confirming, press **Refresh** in the pane.
+If your server requires browser confirmation, the pane shows a private link after you press the button. The decision stays pending until you confirm in your browser with the same account. Never share the link. If the link expires or your server has been updated, select **Refresh review**. Check the latest revision before approving. Refreshing alone cannot approve it. If you see **Review in Kana**, open the session in your Kana deployment. After confirming, press **Refresh** in the pane.
 
 Use `/kana decide` to list pending decisions and `/kana refresh` to reload the view. Commands cannot record decisions. If your screen has no pane, open the same review on your computer.
 
@@ -120,7 +122,7 @@ These tools use the selected Kana MCP connection. Claude Code handles authentica
 | Send, reply or follow a response | `kanaeru_send_message`, `kanaeru_answer_question_round`, `kanaeru_answer_understanding_gap`, `kanaeru_wait_for_response`. After the last open question, the pane can tell the selected Outcome session that you answered. |
 | Press an approval button | `kanaeru_prepare_human_action`, `kanaeru_prepare_blueprint_approval`. On servers that return a private ticket, the pane can call `kanaeru_submit_human_action` or `kanaeru_approve_blueprint` for that decision. |
 
-The `tool.offer` and `tool.call` hooks hide and deny human decision tools for the model. The `mcp.call` hook denies calls to those tools from other plugins. After a Kana message or answer, the `tool.call` hook refreshes the chat. The `prompt.submit` hook routes messages that start with `@kana`. Normal prompts continue to Claude.
+The `tool.offer` and `tool.call` hooks hide and deny human decision tools for the model. Kana’s `mcp.call` hook rejects calls from other plugins while it is active. Claude Code plugins can share a signed-in MCP connection. The server can identify your account and a plugin request, but cannot verify which plugin sent it or whether you clicked. Only enable plugins you trust. After a Kana message or answer, the `tool.call` hook refreshes the chat. The `prompt.submit` hook routes messages that start with `@kana`. Normal prompts continue to Claude.
 
 ## Update or remove
 

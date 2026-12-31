@@ -130,6 +130,7 @@ export type Port = {
     wordsIn: Cell<string>
     sending: Cell<string[]>
   }
+  top: () => Promise<unknown>
   paneApprovalAvailable?: boolean
   openingBlueprint?: { artifactId: string }
   mcp: (server: string, tool: string, args: Json) => Promise<McpResult>
@@ -628,6 +629,7 @@ let lastAnswered = { messageId: '', count: 0 }
 
 /** Drops what belonged to the previous workspace or session. */
 async function forget(P: Port, workspace: boolean): Promise<void> {
+  P.openingBlueprint = undefined
   await P.state.sources.set(() => null)
   await P.state.composer.set(() => null)
   if (workspace) {
@@ -677,6 +679,7 @@ async function selectedChat(P: Port): Promise<KanaChat | null> {
 }
 
 export async function show(P: Port, screen: KanaScreen): Promise<void> {
+  P.openingBlueprint = undefined
   await P.state.notice.set(() => '')
   await P.state.screen.set(() => screen)
 }
@@ -1560,6 +1563,7 @@ export async function decide(P: Port, displayed: DisplayedDecision): Promise<voi
 
 async function record(P: Port, { source, action }: DisplayedDecision): Promise<void> {
   reviewGeneration += 1
+  if (!P.paneApprovalAvailable) await loadCapability(P)
   const displayed = humanActionArgs(source, action)
   const asked = paneRequest(P, displayed)
   const done = await step(P, t('Preparing: {0}', tr(action.buttonLabel)), async () => {
@@ -1593,6 +1597,8 @@ async function record(P: Port, { source, action }: DisplayedDecision): Promise<v
 
 /** `of`: the Outcome the Blueprint belongs to, when it is not the one in view (the Outcome tree). */
 export async function openBlueprint(P: Port, artifactId: string, of?: string): Promise<void> {
+  const selection = await P.state.selection.get()
+  if (!selection) return
   await once(P, pressKey.open(artifactId), async () => {
     const read = { artifactId }
     P.openingBlueprint = read
@@ -1600,7 +1606,9 @@ export async function openBlueprint(P: Port, artifactId: string, of?: string): P
     const current = await P.state.blueprint.get()
     if (current?.artifactId === artifactId && (await P.state.sending.get()).includes(pressKey.approval(current))) return
     await loadCapability(P)
-    if (P.openingBlueprint === read) await readAndShow(P, read, of)
+    const now = await P.state.selection.get()
+    if (P.openingBlueprint === read && now?.conversationId === selection.conversationId && now.kanaSessionId === selection.kanaSessionId)
+      await readAndShow(P, read, selection, of)
   })
 }
 
@@ -1617,11 +1625,9 @@ async function blueprintOf(P: Port, outcomeId: string, artifactId: string): Prom
   return readBlueprint(payload(result, tool), outcomeId, artifactId)
 }
 
-async function readAndShow(P: Port, read: { artifactId: string }, of?: string): Promise<void> {
+async function readAndShow(P: Port, read: { artifactId: string }, selection: KanaSelection, of?: string): Promise<void> {
   const { artifactId } = read
-  const selection = await P.state.selection.get()
   const held = await P.state.review.get()
-  if (!selection) return
   const scope = scopeOf(selection)
   const outcomeId = of ?? (inScope(scope, held) ? held?.outcomeId : undefined) ?? selection.outcomeId
   if (!outcomeId) return
@@ -1770,7 +1776,7 @@ export async function approveBlueprint(P: Port, held: KanaBlueprint, selection: 
   const pressed = await once(P, pressKey.approval(held), async () => {
     if (P.openingBlueprint?.artifactId === held.artifactId) P.openingBlueprint = undefined
     // A reload keeps the card, but the new connection has not reported its capabilities yet.
-    if (P.paneApprovalAvailable === undefined) await loadCapability(P)
+    if (!P.paneApprovalAvailable) await loadCapability(P)
     const issue = await approvalIssue(P, held, selection)
     if (issue) return P.state.notice.set(() => issue)
     if (selection) await approve(P, held, selection)

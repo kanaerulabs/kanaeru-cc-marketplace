@@ -82,9 +82,9 @@ These tools use the selected Kana MCP connection. Claude Code handles authentica
 | Inspect work, questions or a Blueprint | `kanaeru_read_task`, `kanaeru_read_outcome`, `kanaeru_list_outcome_tasks`, `kanaeru_prepare_question_round`, `kanaeru_open_artifact`, `kanaeru_render_blueprint_artifact` |
 | Start a workspace or attach a source | `kanaeru_create_workspace`, `kanaeru_attach_context_source` |
 | Send, reply or follow a response | `kanaeru_send_message`, `kanaeru_answer_question_round`, `kanaeru_answer_understanding_gap`, `kanaeru_wait_for_response`. After the last open question, the pane can tell the selected Outcome session that you answered. |
-| Request a decision | `kanaeru_prepare_human_action`, `kanaeru_prepare_blueprint_approval`. The pane uses `kanaeru_approve_blueprint` when supported. The current server uses browser confirmation for other supported decisions. The plugin calls `kanaeru_submit_human_action` only if a server supplies a private submission ticket. |
+| Request a decision | `kanaeru_prepare_human_action`, `kanaeru_prepare_blueprint_approval`. The pane uses `kanaeru_approve_blueprint` when supported. The plugin calls `kanaeru_submit_human_action` only if a server supplies a private submission ticket. |
 
-The `tool.offer` and `tool.call` hooks hide and deny human decision tools for the model. The `mcp.call` hook denies calls to those tools from other plugins. After a Kana message or answer, the `tool.call` hook refreshes the chat. The `prompt.submit` hook routes messages that start with `@kana`. Normal prompts continue to Claude.
+The `tool.offer` and `tool.call` hooks hide and deny human decision tools for the model. Kana’s `mcp.call` hook rejects calls from other plugins while it is active. Claude Code plugins can share a signed-in MCP connection. The server can identify your account and a plugin request, but cannot verify which plugin sent it or whether you clicked. Only enable plugins you trust. After a Kana message or answer, the `tool.call` hook refreshes the chat. The `prompt.submit` hook routes messages that start with `@kana`. Normal prompts continue to Claude.
 
 </details>
 
@@ -138,14 +138,17 @@ The main Claude prompt also accepts `@kana <your message>`. The mod stops that p
 
 ### [Review a decision](#review-a-decision)
 
+Use the button in **Waiting on you** to jump to the exact question or decision. Select **↑ Back to top** to return to the start.
+
 Press **Review Architecture** or another Blueprint in **Waiting on you**. The pane opens that Blueprint directly. Check the title and version. **Back to the session** returns you to Planning or Review. Opening a Blueprint leaves it pending.
 
 - **Blueprints** — Check the title and version, then press **Approve** once. If your server supports in-pane Blueprint approvals, Kana records that revision under your signed-in account and shows **Approved**. Execution stays pending.
 - **Read-only summary** — Claude Code could only load part of this Blueprint. Open the full revision in Kana to review and approve it. A summary cannot be approved.
-- **Roadmap, Vision, task reviews and execution** — Follow the private confirmation link and confirm in your browser with the same account. Check the runtime before approving execution, which can start work.
+- **Roadmap items, chore scope, Task breakdown and Task journeys** — On supported servers, review the details and approve in the pane with your signed-in account.
+- **Execution** — Confirm in the browser with the same account when prompted. Check the runtime before approving execution, which can start work.
 - **Local delivery and Retro** — Open the same Outcome in the Kana web app. Review the delivery and sign off there. Choose **Start retrospective** to start Retro, or **Finish outcome** if the Outcome skips Retro. The pane cannot sign off local delivery or start Retro.
 
-If you see **Confirm in your browser**, the decision is still pending. This can also happen for Blueprints on older or dedicated servers. Keep the link private. Select **Get a new link** if it expires. If you see **Review in Kana**, open the same session in the web app. After confirming, press **Refresh** in the pane.
+If you see **Confirm in your browser**, the decision is still pending. This can also happen for Blueprints on older or dedicated servers. Keep the link private. If the link expires or your server has been updated, select **Refresh review**. Check the latest revision before approving. Refreshing alone cannot approve it. If you see **Review in Kana**, open the same session in the web app. After confirming, press **Refresh** in the pane.
 
 Use `/kana decide` to list pending decisions and `/kana refresh` to reload the view. Commands cannot approve decisions.
 

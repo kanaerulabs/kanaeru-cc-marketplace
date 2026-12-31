@@ -8,7 +8,8 @@
 
 const JA = {
   'Refresh the review before approving.': '承認前にレビューを更新してください。',
-  'Get a new link': 'リンクを再発行',
+  'Refresh review': 'レビューを更新',
+  '↑ Back to top': '↑ 先頭に戻る',
   'This session is missing an approval tool.\n1. Start a new Claude Code session.\n2. Reopen the same workspace with /kana.\n3. Check the decision status. Retry only if it is still pending.\nIf the tool is still missing, contact your administrator.': 'このセッションでは承認ツールが見つかりません。\n1. Claude Code で新しいセッションを開始してください。\n2. /kana で同じワークスペースを開き直してください。\n3. 承認状況を確認し、承認待ちの場合のみ再試行してください。\nそれでもツールが見つからない場合は、管理者にお問い合わせください。',
   'Review in Kana': 'Kana で確認',
   'Review this in Kana with the same account. Then refresh this pane.': '同じアカウントで Kana を開いて確認し、このペインを更新してください。',

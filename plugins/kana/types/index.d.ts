@@ -236,7 +236,6 @@ export type KanaRound = {
  * index in the round).
  */
 export type KanaPicks = {
-  atHeader?: boolean
   binding: string
   picks: Record<string, string[]>
   notes: Record<string, string>
