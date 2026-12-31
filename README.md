@@ -144,7 +144,8 @@ Press **Review Architecture** or another Blueprint in **Waiting on you**. The pa
 
 - **Blueprints** — Check the title and version, then press **Approve** once. If your server supports in-pane Blueprint approvals, Kana records that revision under your signed-in account and shows **Approved**. Execution stays pending.
 - **Read-only summary** — Claude Code could only load part of this Blueprint. Open the full revision in Kana to review and approve it. A summary cannot be approved.
-- **Roadmap items, Task breakdown and Task journeys** — On supported servers, review the details and approve in the pane with your signed-in account.
+- **Roadmap items and Task breakdown** — On supported servers, review the details and approve in the pane with your signed-in account.
+- **Task journeys** — Review the journeys in the pane. Open the private link and confirm with the same account in your browser. Return to the pane and press **Refresh**. This approves all journeys for that Task revision. Execution stays pending.
 - **Confirm chore scope** — The chore workflow skips some planning and review steps. Open the browser link, confirm the scope with the same account, then press **Refresh** in the pane.
 - **Execution** — Confirm in the browser with the same account when prompted. Check the runtime before approving execution, which can start work.
 - **Local delivery and Retro** — Open the same Outcome in the Kana web app. Review the delivery and sign off there. Choose **Start retrospective** to start Retro, or **Finish outcome** if the Outcome skips Retro. The pane cannot sign off local delivery or start Retro.
@@ -213,9 +214,9 @@ Watch installation through Planning in the player, or choose Wide for the full w
 
 ### [Terminal](#terminal)
 
-[Watch a notification jump and an in-pane Task journeys approval · 0:14](media/0.3.13/terminal-review.mp4)
+[Jump from a notification to the exact review · 0:14](media/0.3.13/terminal-review.mp4)
 
-Recorded on staging with Kana 0.3.13 in Claude Code. Yellow marks the buttons. Green marks the saved decision. Execution stays pending.
+This earlier staging demo shows the notification jump in Kana 0.3.13. The final step has changed. Confirm Task journeys in your browser, then refresh the pane.
 
 ![The notification opens the exact review and the pane confirms the saved decision](media/0.3.13/terminal-review.gif)
 
