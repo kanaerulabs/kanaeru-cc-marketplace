@@ -9,7 +9,7 @@ import { t } from './text'
 import { apart, say } from './translate'
 import type { Port } from './client'
 import { loadLayerPicture, pictureRows } from './layer-picture'
-import { wordPicture } from './picture-words'
+import { cardsFirst, diagramView, drawingView } from './drawing'
 import { terminalPicture } from './terminal-picture'
 
 type Els = ReturnType<EngineInterface['ui']['resolve']>
@@ -104,18 +104,23 @@ export function layerView(els: Els, view: Layers, c: Controls) {
     const show = (row: KanaBlueprintRow) => c.act(P => loadLayerPicture(P, view, key, row, terminal))
     const toggle = async () => {
       await c.toggle(key)()
-      if (!open && bp && !(terminal ? match?.live : match?.picture)) await show(bp)()
+      if (!open && bp && !(terminal ? match?.drawing || match?.live : match?.picture)) await show(bp)()
     }
     const draw = () => {
       if (!bp) return null
       const alt = t('{0} picture', say(bp.title))
       const columns = Math.max(1, c.width - 8)
-      if (terminal && match?.live) return terminalPicture(els, match.live, columns, alt, 'layer-picture-terminal')
-      const pic = match?.picture
-      if (!Svg || !pic) return null
-      const width = Math.max(1, Math.floor(Math.min(columns * 8, 260 * pic.width / pic.height)))
-      return <Svg key="layer-picture-svg" source={apart(() => wordPicture(pic.svg, say))} alt={alt}
-        width={width} height={Math.max(1, Math.round(width * pic.height / pic.width))} isInteractive />
+      if (!match) return null
+      if (terminal && match.live) return terminalPicture(els, match.live, columns, alt, 'layer-picture-terminal')
+      const update = (change: Pick<typeof match, 'group' | 'zoom' | 'original'>) => c.act(P =>
+        P.state.layers.set(row => row?.inlinePicture?.request === match.request
+          ? { ...row, inlinePicture: { ...row.inlinePicture, ...change } } : row))
+      const { picture, drawing } = match
+      const cards = drawing && (terminal || (picture && cardsFirst(bp.artifactType, picture.width, columns)))
+        ? apart(() => drawingView(els, drawing, { columns, at: match.group ?? 0, onGroup: group => update({ group }) })) : null
+      const image = Svg && picture ? diagramView(els, Svg, picture, alt, match.zoom ?? 1, zoom => update({ zoom }),
+        cards ? { open: !!match.original, toggle: update({ original: !match.original }) } : undefined) : null
+      return cards ? <Box flexDirection="column">{cards as never}{image}</Box> : image
     }
     return (
       <Box flexDirection="column">

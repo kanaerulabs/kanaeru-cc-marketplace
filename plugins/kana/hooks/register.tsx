@@ -59,9 +59,8 @@ import {
   replyClocks,
   sessionClocks,
 } from './steps'
-import { drawingView } from './drawing'
+import { cardsFirst, diagramView, drawingView, zoomControls } from './drawing'
 import { liveScreens } from './live'
-import { wordPicture } from './picture-words'
 import { BROWSERS, browserArgs } from './screens'
 import { isTheme, palette, borderOnAnyGround, codeOnAnyGround, onAnyGround } from './ground'
 import { BACK_TO_JAPANESE, chosenLanguage, decisionTitle, setLanguage, t, tr } from './text'
@@ -156,11 +155,6 @@ const RECENT = 4
 const PERSON_ORIGINS: readonly string[] = ['composer', 'bridge', 'sdk']
 const POLL_MS = 90_000
 const REVIEW_MS = 15_000
-const ZOOMS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3]
-/** A picture shrunk below this share of its size to fit the pane cannot be read. */
-const SMALLEST_READABLE = 0.4
-/** The size such a picture starts at instead; the rest is a sideways scroll. */
-const READABLE = 0.7
 
 let poll: { cancel: () => void } | undefined
 let reviewPoll: { cancel: () => void } | undefined
@@ -945,6 +939,10 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
     const working = replying || turn?.status === 'sending'
     const blocked = K.runtimeBlock(session, working)
     const thread = K.sessionKey(server, selection.conversationId, session.id)
+    // Explain inactive sessions immediately. Keep the disclosure independent
+    // of the active session's reply and machine hints.
+    const hint = 'runtime-' + session.status + '-' + thread
+    const showHint = session.status === 'active' ? expanded.includes(hint) : !expanded.includes(hint)
     const newest = latestReply(chat)
     const unread = newest && seen[thread] !== undefined && seen[thread] !== newest.id
     const jump = act(async P => {
@@ -967,8 +965,8 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           {current && <Text dimColor>{picker?.next ? picker.next.name + ' · ' + picker.next.runtimeType : [current.runtimeType, current.model].filter(Boolean).join(' · ')}</Text>}
           {current?.effort && !picker?.next && <Text dimColor>{t('Effort {0}', current.effort)}</Text>}
           {current?.contextPercent !== undefined && <Text dimColor>{t('Context {0}%', current.contextPercent)}</Text>}
-          <Button key="choose-runtime" label={!blocked ? t('Runtime') : working ? t('Runtime · Wait for reply') : t('Runtime · Unavailable')}
-            onPress={blocked || !current ? toggleExpanded('runtime-' + thread) : act(P => K.pickTarget(P, '', {
+          <Button key="choose-runtime" label={blocked?.label ?? t('Runtime')}
+            onPress={blocked || !current ? toggleExpanded(hint) : act(P => K.pickTarget(P, '', {
               conversationId: selection.conversationId, kanaSessionId: session.id, sessionType: session.sessionType, current,
             }))} />
           {current && <Button key="session-sources" label={t('Sources')} onPress={act(P => K.openSources(P, {
@@ -976,8 +974,8 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
           }))} />}
           {picker && <Button key="cancel-runtime" label={t('Cancel')} onPress={cancel} />}
         </Box>
-        {blocked && expanded.includes('runtime-' + thread) && <Box flexDirection="column">
-          <Text dimColor>{blocked}</Text>
+        {blocked && showHint && <Box flexDirection="column">
+          <Text dimColor>{blocked.reason}</Text>
           {!current && !busy && <Button key="runtime-reload" label={t('Refresh')} onPress={act(K.loadSessions)} />}
         </Box>}
         {picker && !blocked && current && runtimePicker(picker, current)}
@@ -1478,7 +1476,8 @@ async function drawPicture(P: Port, artifactId: string, { drawsPicture, showsScr
   const held = await P.state.blueprint.get()
   if (!held || held.summary || held.artifactId !== artifactId || (await P.state.screen.get()) !== 'blueprint') return
   if (held.drawing?.groups.some(group => group.screenId)) return showsScreens ? K.loadScreen(P, drawsPicture) : undefined
-  // Kana's own picture leads wherever the surface can draw it; the pane's cards are for where it cannot.
+  // Half-block thumbnails cannot represent diagram labels. Keep working screens above.
+  if (!drawsPicture && held.drawing) return
   if ((!drawsPicture && !showsScreens) || !PICTURE_TYPES.includes(held.artifactType) || held.picture || held.pictureNote) return
   await K.loadPicture(P, !drawsPicture)
 }
@@ -2189,7 +2188,7 @@ function overviewView(els: Els, view: {
 
 /**
  * One Blueprint revision: its head pinned (title, status, what it holds and
- * the decision), then the picture and the text in sections underneath.
+ * the decision), then the diagram and the text in sections underneath.
  */
 function blueprintView(
   els: Els,
@@ -2215,13 +2214,7 @@ function blueprintView(
   },
 ): { top: unknown; body: unknown } {
   const { Box, Text, Button, Markdown, Link, Input } = els
-  const zoomTo = (index: number) => act(P => P.state.zoom.set(() => ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, index))]!))
-  const zoomAt = Math.max(0, ZOOMS.indexOf(view.zoom))
-  // Fit is the pane's width in pixels, roughly eight to a cell.
-  const fit = Math.max(240, view.columns * 8)
-  const natural = bp.picture?.width ?? 0
-  const base = natural && fit / natural < SMALLEST_READABLE ? natural * READABLE : Math.min(natural, fit)
-  const drawnWidth = Math.round(base * view.zoom)
+  const zoomTo = (zoom: number) => act(P => P.state.zoom.set(() => zoom))
   const sections = blueprintSections(bp.markdown)
   const open = view.section >= 0 && view.section < sections.length ? view.section : -1
   const isPictured = PICTURE_TYPES.includes(bp.artifactType)
@@ -2237,15 +2230,10 @@ function blueprintView(
     const wordsIn = Object.keys(words).length ? textKey(JSON.stringify(words)) : ''
     if (wordsIn !== live.wordsIn) port?.after(0, () => void (port && K.dressScreen(port, shown, words, wordsIn)))
   }
-  const thumbnail = !Svg && bp.terminalImage && terminalPicture(els, bp.terminalImage, view.columns - 2, bp.title, 'bp-picture')
-  const leadsWithPicture = Boolean(bp.picture && Svg)
-  const zooms = (
-    <Box key="zoom" flexDirection="row" gap={1}>
-      <Button key="zoom-out" label="−" onPress={zoomTo(zoomAt - 1)} />
-      <Button key="zoom-fit" label={`${Math.round(view.zoom * 100)}%`} onPress={zoomTo(ZOOMS.indexOf(1))} />
-      <Button key="zoom-in" label="+" onPress={zoomTo(zoomAt + 1)} />
-    </Box>
-  )
+  const leadsWithPicture = Boolean(bp.picture && Svg && (!drawing || !cardsFirst(bp.artifactType, bp.picture.width, view.columns)))
+  const toggle = act(P => P.state.showsCards.set(is => !is))
+  const picture = bp.picture && Svg ? diagramView(els, Svg, bp.picture, t('{0} picture', tr(bp.title)), view.zoom, zoomTo,
+    drawing && !leadsWithPicture && view.drawsPicture ? { open: view.showsCards, toggle } : undefined) : null
   const top = (
     <Box key="bp-head" flexDirection="column" borderStyle="round" paddingX={1}>
       <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
@@ -2285,21 +2273,10 @@ function blueprintView(
             onSubmit={words => void (port && K.askAbout(port, bp, view.selection, part && !leadsWithPicture ? part.title : '', words))} />
             : <Text dimColor>{t('Open a session for this Outcome to ask about the Blueprint.')}</Text>}
         </Box>
-        {thumbnail || (bp.picture && Svg ? (
-          <Box key="picture-box" flexDirection="column">
-            {zooms}
-            <Box overflowX="scroll">
-              <Svg source={apart(() => wordPicture(bp.picture!.svg, say))} alt={t('{0} picture', tr(bp.title))} width={drawnWidth} height={Math.round((drawnWidth * bp.picture.height) / bp.picture.width)} isInteractive />
-            </Box>
-          </Box>
-        ) : isPictured && !Svg && !drawing ? (
-          <Text dimColor>{t("Kana's picture of this Blueprint shows in the desktop app and on the phone; the terminal draws its text.")}</Text>
-        ) : isPictured && Svg && !bp.pictureNote ? (
-          <Button key="picture" label={t("Show Kana's own picture")} onPress={act(P => K.loadPicture(P))} />
-        ) : null)}
-        {hasScreens && live?.shot && Svg ? zooms : null}
+        {leadsWithPicture ? picture : null}
+        {hasScreens && live?.shot && Svg ? zoomControls(els, view.zoom, zoomTo) : null}
         {leadsWithPicture && drawing ? (
-          <Button key="cards" plain onPress={act(P => P.state.showsCards.set(is => !is))}>{view.showsCards ? '▾ ' : '▸ '}{t('The same as cards')}</Button>
+          <Button key="cards" plain onPress={toggle}>{view.showsCards ? '▾ ' : '▸ '}{t('The same as cards')}</Button>
         ) : null}
         {drawing && (!leadsWithPicture || view.showsCards) ? (inOneLanguage(() => drawingView(els, drawing, {
           at: view.group,
@@ -2315,6 +2292,11 @@ function blueprintView(
             if (port && shown) await K.tryScreen(port, shown, what, isShown)
           },
         })) as never) : null}
+        {!leadsWithPicture ? picture : null}
+        {!Svg && !drawing && bp.terminalImage ? terminalPicture(els, bp.terminalImage, view.columns - 2, bp.title, 'bp-picture')
+          : isPictured && !Svg && !drawing ? <Text dimColor>{t("Kana's picture of this Blueprint shows in the desktop app and on the phone; the terminal draws its text.")}</Text>
+          : isPictured && Svg && !bp.picture && !bp.pictureNote ? <Button key="picture" label={t("Show Kana's own picture")} onPress={act(P => K.loadPicture(P))} />
+          : null}
         {hasScreens && screens?.note ? <Text dimColor>{screens.note}</Text> : null}
         {shown && !view.isPhone ? <Button key="open-screens" label={t('Open the working screens in your browser')} dimColor onPress={act(P => K.openScreens(P))} /> : null}
         {bp.pictureNote ? <Text dimColor>{bp.pictureNote}</Text> : null}

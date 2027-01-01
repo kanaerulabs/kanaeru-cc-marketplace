@@ -1,3 +1,4 @@
+import { wordPicture } from './picture-words'
 import { terminalPicture } from './terminal-picture'
 /**
  * A Blueprint's drawing as the pane's own boxes and arrows, on the desktop and
@@ -6,7 +7,7 @@ import { terminalPicture } from './terminal-picture'
  */
 import type { ElementTable, EngineInterface } from 'claude-code'
 
-import type { DrawnCard, DrawnGroup, KanaDrawing, KanaLive, SketchPart } from '../types'
+import type { DrawnCard, DrawnGroup, KanaDrawing, KanaLive, KanaPicture, SketchPart } from '../types'
 import { SCREEN } from './blueprint-draw'
 import { canPress } from './live'
 import type { LiveAct } from './live'
@@ -15,6 +16,46 @@ import { t, tr } from './text'
 import { apart, say } from './translate'
 
 type Els = ReturnType<EngineInterface['ui']['resolve']>
+
+/** Start with the vertical flow when fitting the original would shrink its labels.
+ * A state machine can have overlapping loop labels even at native size. */
+export const cardsFirst = (type: string, width: number, columns: number) =>
+  type === 'state-machine' || width > columns * 8
+
+const ZOOMS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3]
+type ZoomTo = (zoom: number) => () => Promise<void>
+
+export function zoomControls({ Box, Button }: Els, zoom: number, change: ZoomTo) {
+  const at = ZOOMS.indexOf(zoom)
+  return (
+    <Box key="zoom" flexDirection="row" gap={1}>
+      <Button key="zoom-out" label="−" onPress={change(ZOOMS[at - 1] ?? zoom)} />
+      <Button key="zoom-fit" label={`${Math.round(zoom * 100)}%`} onPress={change(1)} />
+      <Button key="zoom-in" label="+" onPress={change(ZOOMS[at + 1] ?? zoom)} />
+    </Box>
+  )
+}
+
+/** 100% always means the picture's actual size. Keep the viewport narrow, not the SVG. */
+export function diagramView(els: Els, Svg: ElementTable<'desktop'>['Svg'], pic: KanaPicture, alt: string,
+  zoom: number, change: ZoomTo, original?: { open: boolean; toggle: () => Promise<void> }) {
+  const { Box, Button } = els
+  const visible = !original || original.open
+  return (
+    <Box key="picture-box" flexDirection="column">
+      {original && <Button key="original-picture" plain onPress={original.toggle}>
+        {original.open ? '▾ ' : '▸ '}{t("Show Kana's own picture")}
+      </Button>}
+      {visible && zoomControls(els, zoom, change)}
+      {visible && <Box overflowX="scroll">
+        <Box flexShrink={0}>
+          <Svg source={apart(() => wordPicture(pic.svg, say))} alt={alt}
+            width={Math.max(1, Math.round(pic.width * zoom))} height={Math.max(1, Math.round(pic.height * zoom))} isInteractive />
+        </Box>
+      </Box>}
+    </Box>
+  )
+}
 
 /** From this many cells, cards stand two side by side. */
 const TWO_COLUMNS = 90
@@ -31,8 +72,11 @@ type View = {
   /** The width the drawing has, in cells. */
   columns: number
   onGroup: (index: number) => () => Promise<void>
-  /** The shown screen as it stands in its browser. */
+}
+
+type ScreenView = View & {
   terminal?: boolean
+  /** The shown screen as it stands in its browser. */
   live?: KanaLive | undefined
   /** The picture's size, as a share of what fits. */
   zoom: number
@@ -40,7 +84,7 @@ type View = {
   onTry: (act: LiveAct, isShown?: boolean) => Promise<void>
 }
 
-export function drawingView(els: Els, drawing: KanaDrawing, view: View): unknown {
+export function drawingView(els: Els, drawing: KanaDrawing, view: View | ScreenView): unknown {
   const { Box, Text, Button } = els
   const at = Math.min(Math.max(0, view.at), drawing.groups.length - 1)
   const group = drawing.groups[at]!
@@ -61,7 +105,7 @@ export function drawingView(els: Els, drawing: KanaDrawing, view: View): unknown
         </Box>
       )}
       {drawing.isAllNew ? <Text dimColor>{t('Everything here is new.')}</Text> : null}
-      {(group.layout === 'screen' ? screenView(els, group, view) : group.layout === 'flow' ? flowView(els, group, view.columns, drawing.isAllNew) : mapView(els, group.cards, view.columns, drawing.isAllNew)) as never}
+      {(group.layout === 'screen' ? ('onTry' in view && screenView(els, group, view)) : group.layout === 'flow' ? flowView(els, group, view.columns, drawing.isAllNew) : mapView(els, group.cards, view.columns, drawing.isAllNew)) as never}
       {readsOn && (
         <Box key="drawing-onward" flexDirection="column">
           {group.arrow === undefined ? null : <Text dimColor>   │{group.arrow ? ` ${say(group.arrow)}` : ''}</Text>}
@@ -162,11 +206,11 @@ const faceOf = (part: SketchPart, words: string) =>
   part.kind === 'check' ? (part.isOn ? '☑' : '☐') : part.kind === 'choice' ? `${words} ▾` : part.isOn ? `● ${words}` : words
 
 /** One thing on a screen, working: a press and a text go to the running mockup. */
-function partView(els: Els, part: SketchPart, onTry: View['onTry'], isLabelled = false): unknown {
+function partView(els: Els, part: SketchPart, onTry: ScreenView['onTry'], isLabelled = false): unknown {
   const { Box, Text, Button, Input, Select } = els
   const words = part.isTyped ? part.text : say(part.text)
   const label = say(part.label ?? '')
-  if (part.kind === 'text') return <Text bold={part.isStrong}>{words}</Text>
+  if (part.kind === 'text') return <Text bold={part.isStrong} color={part.isStrong ? 'suggestion' : undefined}>{words}</Text>
   if (!canPress(part)) return <Text dimColor>[{faceOf(part, words) || label}]</Text>
   const key = `try-${part.ref}`
   const named = isLabelled && label ? { label } : {}
@@ -186,12 +230,12 @@ function partView(els: Els, part: SketchPart, onTry: View['onTry'], isLabelled =
   const act: LiveAct = part.kind === 'choice'
     ? { kind: 'choose', ref: part.ref, at: ((part.options?.indexOf(part.text) ?? -1) + 1) % Math.max(1, part.options?.length ?? 1) }
     : { kind: 'press', ref: part.ref }
-  const button = <Button key={key} label={faceOf(part, words) || label || '•'} onPress={() => onTry(act, true)} />
+  const button = <Button key={key} variant={part.kind === 'button' && part.isCentered ? 'primary' : undefined} label={faceOf(part, words) || label || '•'} onPress={() => onTry(act, true)} />
   return part.kind === 'check' && isLabelled ? <Box key={`${key}-row`} flexDirection="row" gap={1}>{button}<Text>{label}</Text></Box> : button
 }
 
 /** The prototype's own controls, such as whom to view it as: no part of the design, so they stand apart from it. */
-function extrasView(els: Els, extras: readonly SketchPart[], onTry: View['onTry']): unknown {
+function extrasView(els: Els, extras: readonly SketchPart[], onTry: ScreenView['onTry']): unknown {
   const { Box, Text } = els
   const controls = extras.filter(part => part.kind !== 'text')
   if (!controls.length) return null
@@ -204,7 +248,7 @@ function extrasView(els: Els, extras: readonly SketchPart[], onTry: View['onTry'
 }
 
 /** A screen in words: each thing it shows in its row, as far across as it stands there. */
-export function sketchView(els: Els, live: Pick<KanaLive, 'rows'>, width: number, onTry?: View['onTry']): unknown {
+export function sketchView(els: Els, live: Pick<KanaLive, 'rows'>, width: number, onTry?: ScreenView['onTry']): unknown {
   const { Box, Text } = els
   const inner = width - 4
   // Placed by the words as drawn: a translation takes other room.
@@ -221,7 +265,7 @@ export function sketchView(els: Els, live: Pick<KanaLive, 'rows'>, width: number
               return (
                 <Box key={`sketch-${at}-${line}-${index}`} width={room + gap} paddingLeft={gap} paddingRight={index < parts.length - 1 ? 1 : 0}>
                   {onTry ? partView(els, part, onTry) as never :
-                    <Text bold={part.isStrong} color={part.kind === 'text' ? undefined : 'suggestion'}>
+                    <Text bold={part.isStrong || part.kind === 'button'} color={part.kind === 'text' && !part.isStrong ? undefined : 'suggestion'}>
                       {part.kind === 'text' ? asDrawn(part).text : '[ ' + (faceOf(part, asDrawn(part).text) || part.label || '') + ' ]'}
                     </Text>}
                 </Box>
@@ -239,7 +283,7 @@ export function sketchView(els: Els, live: Pick<KanaLive, 'rows'>, width: number
  * controls follow as the pane's own, for the keyboard and for where the
  * picture takes no press.
  */
-function shotView(els: Els, live: KanaLive, title: string, view: View): unknown {
+function shotView(els: Els, live: KanaLive, title: string, view: ScreenView): unknown {
   const { Box, Text } = els
   const { Svg } = els as ElementTable<'desktop'>
   const width = Math.round(Math.min(SCREEN.width, Math.max(240, view.columns * 8)) * view.zoom)
@@ -267,21 +311,21 @@ function shotView(els: Els, live: KanaLive, title: string, view: View): unknown 
 }
 
 /** A mockup's screen: working where there is a browser, else its parts where they stand on it. */
-function screenView(els: Els, group: DrawnGroup, view: View): unknown {
+function screenView(els: Els, group: DrawnGroup, view: ScreenView): unknown {
   const { Box, Text } = els
   const width = Math.min(view.columns, SCREEN_COLUMNS)
   const rows = Math.round((width * SCREEN.height) / SCREEN.width / 2)
   const regions = group.regions ?? []
   const about = group.cards[0]
   const { live } = view
+  const fitsOutline = regions.length > 0 && regions.every(region => region.w * (width - 2) / 100 >= 18 && region.h * rows / 100 >= 3)
   return (
     <Box key="screen" flexDirection="column" gap={1}>
-      {view.terminal && live && terminalPicture(els, live, width - 2, group.title, 'working-preview')}
       {live?.shot && !view.terminal ? (
         apart(() => shotView(els, live, group.title, view)) as never
       ) : live?.rows.length ? (
         apart(() => sketchView(els, live, width, view.onTry)) as never
-      ) : regions.length ? (
+      ) : fitsOutline ? (
         <Box key="screen-frame" borderStyle="round" width={width} height={rows + 2}>
           {regions.map((region, index) => {
             const inner = width - 2
@@ -298,6 +342,7 @@ function screenView(els: Els, group: DrawnGroup, view: View): unknown {
         </Box>
       ) : null}
       {live ? (apart(() => extrasView(els, live.extras, view.onTry)) as never) : null}
+      {view.terminal && live && terminalPicture(els, live, width - 2, group.title, 'working-preview', true, !live.rows.length && !regions.length)}
       {about ? <Text>{say(about.title)}</Text> : null}
       {regions.length > 0 && (
         <Box key="screen-parts" flexDirection="column">

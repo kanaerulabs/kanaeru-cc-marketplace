@@ -255,8 +255,8 @@ export function liveScreens(engine: LiveEngine) {
     if (dress.isPictured) await ask(page, `dress(${JSON.stringify(dress.words)})`)
     try {
       const shot = dress.skipCapture ? '' : await picture(page)
-      const rasters = shot && (!dress.isPictured || preview) ? await sample(page, shot).catch(() => undefined) : undefined
-      return { rows, extras, words, shot: dress.isPictured ? shot : '', rasters, height: page.shown, wordsIn: dress.wordsIn }
+      const rasters = shot && !rows.length && (!dress.isPictured || preview) ? await sample(page, shot).catch(() => undefined) : undefined
+      return { rows, extras, words, shot, rasters, height: page.shown, wordsIn: dress.wordsIn }
     } finally {
       if (dress.isPictured) await ask(page, 'undress()')
     }

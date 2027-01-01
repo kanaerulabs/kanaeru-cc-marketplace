@@ -409,13 +409,22 @@ export function machineChoices(context: Json, machineId?: string) {
 type Switch = Extract<KanaComposer, { kind: 'switch' }>
 
 /** The same rule gates both the visible control and a pending change at send time. */
-export function runtimeBlock(session: KanaSession, replying: boolean): string {
+export function runtimeBlock(session: KanaSession, replying: boolean): { label: string; reason: string } | undefined {
   if (!['vision', 'planning', 'review', 'refinement', 'task-planning', 'task-execution', 'retro', 'koa'].includes(session.sessionType))
-    return t('This session cannot change runtimes. Open the main session instead.')
-  if (session.status !== 'active') return t('Choose an active session to change runtimes.')
-  if (replying) return t('Change runtimes after Kana finishes replying.')
-  if (!session.runtime) return t('No saved runtime. Refresh this session or check its machine in Kana.')
-  return ''
+    return { label: t('Runtime · Main session only'), reason: t('This session cannot change runtimes. Open the main session instead.') }
+  if (session.status === 'completed' || session.status === 'failed')
+    return { label: session.status === 'completed' ? t('Runtime · Session complete') : t('Runtime · Session failed'),
+      reason: t('Choose an active session to change runtimes.') }
+  if (session.status === 'needs-reopen')
+    return { label: t('Runtime · Session paused'), reason: session.runtime
+      ? t('Send a message to resume this session before changing runtimes.')
+      : t('No saved runtime. Refresh this session or check its machine in Kana.') }
+  if (session.status !== 'active')
+    return { label: t('Runtime · Check session'), reason: t('Refresh to check this session before changing runtimes.') }
+  if (replying)
+    return { label: t('Runtime · Wait for reply'), reason: t('Change runtimes after Kana finishes replying.') }
+  if (!session.runtime)
+    return { label: t('Runtime · Not set'), reason: t('No saved runtime. Refresh this session or check its machine in Kana.') }
 }
 
 function switchChoices(context: Json, session: Pick<Switch, 'sessionType' | 'current'>) {
@@ -1123,7 +1132,7 @@ function runtimeChange(picker: Switch, selection: KanaSelection, session: KanaSe
       current.machineId !== picker.current.machineId || current.runtimeType !== picker.current.runtimeType)
     return t('The destination changed. Refresh and select a runtime again.')
   const blocked = runtimeBlock(session, replying)
-  if (blocked) return blocked
+  if (blocked) return blocked.reason
   if (session.sessionType !== 'vision') {
     if (picker.next.machineId !== current.machineId) return t('The destination changed. Refresh and select a runtime again.')
     return { previousRuntime: current.runtimeType, expectedMachineId: current.machineId, sessionRuntime: picker.next.runtimeType }
@@ -1792,7 +1801,7 @@ const isSame = (a: { artifactId: string; version: number } | null, b: { artifact
 const fileName = (value: string) => value.replace(/[^\w-]+/g, '-').slice(0, 60)
 
 /** The open mockup's prototype, read once, and the words each of its screens is to be drawn in. */
-let prototype: { artifactId: string; version: number; screens: Promise<Screen[]>; isPictured: boolean; dress: Map<string, Pick<Dress, 'words' | 'wordsIn'>> } | undefined
+let prototype: { artifactId: string; version: number; pageVersion: number; screens: Promise<Screen[]>; isPictured: boolean; dress: Map<string, Pick<Dress, 'words' | 'wordsIn'>> } | undefined
 const dressOf = (id: string): Dress => ({ words: {}, wordsIn: '', ...prototype?.dress.get(id), isPictured: prototype?.isPictured ?? false })
 
 /** Runs `work` on one screen of the open mockup and keeps what it shows now. */
@@ -1802,12 +1811,13 @@ async function onScreen(P: Port, id: string, work: (screen: Screen) => Promise<K
   const note = (text: string) => P.state.screens.set(now => (isSame(now, held) ? { ...now!, note: text } : now))
   try {
     if (!isSame(prototype ?? null, held)) return
-    const screens = await prototype!.screens
+    const { pageVersion, screens: pending } = prototype!
+    const screens = await pending
     const index = screens.findIndex(item => item.id === id)
     const screen = screens[index]
     if (!screen) return
     // The order is fixed for this revision. Distinct IDs can have the same sanitized filename.
-    const live = await work({ ...screen, id: `${fileName(held.artifactId)}-v${held.version}-screen-${index}` })
+    const live = await work({ ...screen, id: `${fileName(held.artifactId)}-v${pageVersion}-screen-${index}` })
     if (!live) return void (await note(t('No browser was found to run the screens, so their outline is shown.')))
     await P.state.screens.set(now => (isSame(now, held) ? { ...now!, live: { ...now!.live, [id]: live } } : now))
   } catch (error) {
@@ -1828,7 +1838,7 @@ export async function loadScreen(P: Port, isPictured: boolean): Promise<void> {
     const screens = screensOf(P, held)
     // A read that failed is tried again at the next opening.
     screens.catch(() => (prototype = undefined))
-    prototype = { artifactId: held.artifactId, version: held.version, screens, isPictured, dress: new Map() }
+    prototype = { artifactId: held.artifactId, version: held.version, pageVersion: held.version, screens, isPictured, dress: new Map() }
     await P.state.screens.set(() => ({ artifactId: held.artifactId, version: held.version, live: {}, note: '' }))
   }
   await step(P, t('Starting the screen'), () => onScreen(P, id, screen => P.live.show(screen, dressOf(id))))
@@ -1967,6 +1977,7 @@ async function approve(P: Port, held: KanaBlueprint, selection: KanaSelection): 
       const version = readBlueprintApproval(await data(P, 'kanaeru_approve_blueprint', { ...asked, widgetBlueprintApprovalTicket }), held)
       return {
         blueprint: { ...held, digest: undefined, version, status: 'approved' },
+        keepScreen: hasScreens(held),
         notice: t('{0} v{1} approved. Saved as v{2}. Execution approval stays separate.', tr(held.title), held.version, version),
       }
     } catch (error) {
@@ -1984,6 +1995,12 @@ async function approve(P: Port, held: KanaBlueprint, selection: KanaSelection): 
   })
   if (!shown || !isSame(shown, blueprint) || shown.status !== blueprint.status || shown.digest !== blueprint.digest) return
   if (!notice || await P.state.screen.get() !== 'blueprint' || !(await isCurrent(P, selection))) return
+  // The exact receipt records a status-only revision. Keep its running page and
+  // controls. A changed snapshot or an unverified receipt must reload instead.
+  if ('keepScreen' in result && result.keepScreen && prototype && isSame(prototype, held)) {
+    prototype.version = shown.version
+    await P.state.screens.set(now => now && isSame(now, held) ? { ...now, version: shown.version } : now)
+  }
   await P.state.notice.set(() => notice)
   const changed = blueprint.version !== held.version
   if (changed && blueprint.status !== 'approved') {

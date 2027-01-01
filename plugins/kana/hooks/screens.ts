@@ -129,7 +129,14 @@ export function readRows(data: unknown): { rows: SketchRow[]; extras: SketchPart
     extras,
     rows: rows.slice(0, MOST_ROWS).map((row, at) => ({
       isApart: at > 0 && Math.min(...row.map(part => part.top)) - Math.max(...rows[at - 1]!.map(part => part.bottom)) > 18,
-      parts: row.sort((a, b) => a.left - b.left).map(part => bare(part, (part.left - from) / across)),
+      parts: row.sort((a, b) => a.left - b.left).map(part => {
+        const placed = bare(part, (part.left - from) / across)
+        // A centered headline or wide button shrinks to its label in a terminal.
+        // Position that label by its middle rather than the left edge of the box.
+        if (row.length === 1 && (part.kind === 'button' || (part.kind === 'text' && part.right - part.left < across * 0.95)) &&
+            Math.abs((part.left + part.right) / 2 - from - across / 2) < across * 0.035) placed.isCentered = true
+        return placed
+      }),
     })),
   }
 }
@@ -165,8 +172,9 @@ export function breakRow(parts: readonly SketchPart[], inner: number, asDrawn = 
  * words than cells stays put, and wraps.
  */
 export function placeRow(parts: readonly SketchPart[], inner: number): { start: number; room: number }[] {
-  const starts = parts.map(part => Math.max(0, Math.min(inner - 6, Math.round(part.x * inner))))
   const rooms = parts.map(roomOf)
+  const starts = parts.map((part, i) => Math.max(0, Math.min(inner - 6,
+    part.isCentered ? Math.floor((inner - rooms[i]!) / 2) : Math.round(part.x * inner))))
   if (rooms.reduce((sum, room) => sum + room, parts.length - 1) <= inner) {
     for (let at = 1; at < parts.length; at++) starts[at] = Math.max(starts[at]!, starts[at - 1]! + rooms[at - 1]! + 1)
     for (let at = parts.length - 1, edge = inner; at >= 0; at--) edge = (starts[at] = Math.min(starts[at]!, edge - rooms[at]!)) - 1

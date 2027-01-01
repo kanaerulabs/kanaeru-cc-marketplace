@@ -141,7 +141,7 @@ The main Claude prompt also accepts `@kana <your message>`. The mod stops that p
 
 In Planning or Review, open **Outcome** to see the goal and its Blueprints. **Questions** shows what still needs an answer. **Tasks** groups Journey cards by Task. Background checks stay in the Review session so you can follow the work in one place.
 
-1. Choose a Task. When a Journey includes a screen, its card shows a preview. Select **Enlarge** to browse the screens. With local Chromium, Desktop shows the screenshot and the terminal draws a color preview with readable text and controls below it.
+1. Choose a Task. When a Journey includes a screen, its card shows a preview. Select **Enlarge** to browse the screens. With local Chromium, Desktop shows a screenshot. In embedded terminals such as Orca and Antigravity, the pane draws the layout with readable text and controls. Terminals that support inline images can also show the screenshot.
 2. Select **Look inside** to check requirements, steps and scenarios. Expand **Under the hood** to browse related Blueprint diagrams inline. Select a name to open the full revision. **Back to the Journey** returns you to the same card.
 3. If Kana asks you to **Confirm Journey list**, check that the Task includes the right Journeys. This records the list only.
 4. Choose **Approve** on a card to approve just that Journey. To request a change, flag a scenario or write a note and choose **Send back**.
@@ -183,7 +183,7 @@ Open Claude Code in any supported terminal. For example, use an Orca terminal ta
 
 **Change the runtime for your next message.** Open **Runtime** next to **Sources**, choose a ready runtime and send a message to **@kana**. You keep the same session and history. **Cancel** keeps your current runtime.
 
-You can switch on the current machine during Planning, Review, Refinement, Task Planning, Task Execution, Retro and Koa. Vision also lets you change machines. If Kana is replying, wait for the reply. Select **Runtime · Unavailable** to see why a session can’t switch. If your server doesn’t support switching yet, the pane tells you before you send.
+You can switch on the current machine during Planning, Review, Refinement, Task Planning, Task Execution, Retro and Koa. Vision also lets you change machines. If Kana is replying, wait for the reply. For a paused or completed session, the pane explains why you can’t switch. Open the active session to change its runtime. If your server doesn’t support switching yet, the pane tells you before you send.
 
 <details>
 <summary>See where your message and Kana’s reply appear</summary>

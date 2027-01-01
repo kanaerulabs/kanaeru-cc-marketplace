@@ -27,8 +27,10 @@ export function journeyPicture(els: ReturnType<EngineInterface['ui']['resolve']>
   const caption = view.captions?.find(p => p.id === id)
   const width = Math.min(large ? SCREEN.width : 520, Math.max(120, (c.width - (large ? 4 : 10)) * 7))
   const height = Math.round(width * (screen?.height ?? SCREEN.height) / SCREEN.width)
-  const native = screen && terminalPicture(els, screen, large ? c.width - 5 : Math.min(c.surface === 'terminal' ? 40 : 90, c.width - 10),
-    t('The {0} screen', say(caption?.title || j.title)), 'cover-' + j.id, c.surface === 'desktop')
+  const hasLayout = Boolean(screen?.rows?.length || screen?.lines.length)
+  const native = screen && (c.surface === 'desktop' || c.surface === 'terminal') && terminalPicture(els, screen,
+    large ? c.width - 5 : Math.min(c.surface === 'terminal' ? 40 : 90, c.width - 10),
+    t('The {0} screen', say(caption?.title || j.title)), 'cover-' + j.id, true, !hasLayout && c.surface === 'terminal')
   const available = Boolean(native || screen?.lines.length || screen?.rows?.length || (screen?.shot && c.pictures && Svg))
   const picture = () => screen?.shot && c.surface !== 'terminal' && Svg
         ? <Svg width={width} height={height} alt={t('The {0} screen', say(caption?.title || j.title))}
@@ -47,8 +49,8 @@ export function journeyPicture(els: ReturnType<EngineInterface['ui']['resolve']>
           <Button key={'expand-' + j.id} label={t('Enlarge')} onPress={c.move({ gallery: j.id, screen: at })} />}
       </Box>
       {caption?.title && caption.title !== (screen?.rows?.[0]?.parts[0]?.text ?? screen?.lines[0]) && <Text bold>{say(caption.title)}</Text>}
+      {(!native || (c.surface === 'terminal' && hasLayout)) && picture() as never}
       {native}
-      {(!native || c.surface === 'terminal') && picture() as never}
       {(detail || large) && caption?.summary && <Text dimColor>{say(caption.summary)}</Text>}
       {screen && !available && ux && c.blueprint(ux, 'mockup-bp-' + j.id + '-') as never}
       {detail && !large && j.screens.length > 1 && j.screens.map((key, i) =>

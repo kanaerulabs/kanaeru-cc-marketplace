@@ -107,6 +107,7 @@ export type Layers = LayerScope & {
   inlinePicture?: {
     section: string; artifactId: string; version: number; request: number
     loading?: boolean; picture?: KanaPicture; live?: KanaLive
+    drawing?: KanaDrawing; group?: number; zoom?: number; original?: boolean
   }
   blueprints?: LayerBlueprint[]
   snapshot: string; title: string; statement: string; why: string
@@ -330,6 +331,7 @@ export type SketchPart = {
   text: string
   x: number
   isStrong: boolean
+  isCentered?: boolean
   /** The control's number in this look at the screen; absent for words. */
   ref?: number
   label?: string
