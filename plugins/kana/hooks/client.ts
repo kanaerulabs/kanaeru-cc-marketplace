@@ -86,7 +86,7 @@ import {
 } from './kana'
 import type { Dress, LiveAct, LiveScreens } from './live'
 import { MOST_SCREENS, readScreens, screensPage, type Screen } from './screens'
-import { internalReview, isRecord, list, text, STEP_SESSIONS } from './steps'
+import { internalReview, isRecord, list, text, STARTED_PHASES, STEP_SESSIONS } from './steps'
 import { currentLanguage, t, tr } from './text'
 
 /** One `$.state` value, read and changed through the hooks module's own atoms. */
@@ -1583,6 +1583,41 @@ export function needsListRefresh(layer: Layers, review: KanaReview | null): bool
       action.outcomeId === layer.outcomeId && canDecide(action))
 }
 
+async function pollPendingJourneys(P: Port, selection: KanaSelection, generation: number, review: KanaReview | null): Promise<void> {
+  // A Journey can change in another host without changing the session reply.
+  // Only ask for its summary while a pending card is on screen.
+  const layer = await P.state.layers.get()
+  if (layer?.canDecide && layer.tab === 'tasks' && !layer.stale && sameSession(layer, selection, activeServer(await P.state.server.get())) &&
+      (taskOf(layer)?.listReviewed === false || needsListRefresh(layer, review) || visibleJourneys(layer).some(j => j.state !== 'approved'))) {
+    const before = layerGeneration
+    const summary = await layerRead(P, layer)('kanaeru_read_review', { outcomeId: layer.outcomeId }).catch(() => undefined)
+    if (summary?.outcomeId === layer.outcomeId && text(summary.snapshot) && summary.snapshot !== layer.snapshot &&
+        before === layerGeneration && generation === reviewGeneration && !(await P.state.sending.get()).length) {
+      await P.state.layers.set(held => held && sameLayer(held, layer) ? { ...held, stale: true } : held)
+      if (!layer.journeyId && before === layerGeneration) await loadLayers(P)
+    }
+  }
+}
+
+// Start can close Review without another chat reply. The next session can
+// appear later, so retry just the roster until the handoff is visible.
+async function pollStartedSessions(P: Port, selection: KanaSelection, generation: number): Promise<void> {
+  const { conversationId, kanaSessionId, outcomeId } = selection
+  const review = await P.state.review.get()
+  if (!review || !inScope(selection, review) || review.outcomeId !== outcomeId ||
+      !STARTED_PHASES.has(review.phase ?? '')) return
+  const cached = await P.state.sessions.get()
+  if (cached?.conversationId !== conversationId || generation !== reviewGeneration) return
+  const status = cached.items.find(item => item.id === kanaSessionId)?.status
+  if (status === 'failed') return
+  if (status === 'completed' && (review.phase !== 'execution' || cached.items.some(item => item.outcomeId === outcomeId &&
+      (item.sessionType === 'task-planning' || item.sessionType === 'task-execution')))) return
+  const listed = readSessions(await data(P, 'kanaeru_list_sessions', { conversationId, includeSteps: false }), conversationId, await P.now())
+  if (!listed.items.some(item => item.id === kanaSessionId && item.outcomeId === outcomeId) || !await isCurrent(P, selection)) return
+  await P.state.sessions.set(held => generation === reviewGeneration && held?.conversationId === conversationId &&
+    held.readAt === cached.readAt ? { ...held, ...listed } : held)
+}
+
 // Another pane can approve without adding a reply. Recheck only the decision
 // in view, without changing the chat, drafts or capability.
 export async function pollPendingReview(P: Port): Promise<void> {
@@ -1611,26 +1646,22 @@ export async function pollPendingReview(P: Port): Promise<void> {
       ? { ...now, blueprints: now.blueprints.map(item => isSame(item, held) && item.status === held.status
           ? { ...item, version: updated.version, status: updated.status } : item) } : now)
   } else {
-    // A Journey can change in another host without changing the session reply.
-    // Only ask for its summary while a pending card is on screen.
-    const layer = await P.state.layers.get()
-    if (layer?.canDecide && layer.tab === 'tasks' && !layer.stale && sameSession(layer, selection, activeServer(await P.state.server.get())) &&
-        (taskOf(layer)?.listReviewed === false || needsListRefresh(layer, review) || visibleJourneys(layer).some(j => j.state !== 'approved'))) {
-      const before = layerGeneration
-      const summary = await layerRead(P, layer)('kanaeru_read_review', { outcomeId: layer.outcomeId }).catch(() => undefined)
-      if (summary?.outcomeId === layer.outcomeId && text(summary.snapshot) && summary.snapshot !== layer.snapshot &&
-          before === layerGeneration && generation === reviewGeneration && !(await P.state.sending.get()).length) {
-        await P.state.layers.set(held => held && sameLayer(held, layer) ? { ...held, stale: true } : held)
-        if (!layer.journeyId && before === layerGeneration) await loadLayers(P)
-      }
-    }
+    await pollPendingJourneys(P, selection, generation, review)
     if (!review || !inScope(selection, review)) return
-    if (!review.actions.some(canDecide) && !review.blueprints.some(row => row.status === 'pending-review')) return
-    if (!review.messageId) await loadOutcomeBlueprints(P, generation)
-    else {
-      const source = { conversationId: selection.conversationId, kanaSessionId: selection.kanaSessionId, messageId: review.messageId }
-      await readReplyReview(P, selection, source, generation, review)
-    }
+    const inReview = selection.sessionType === 'review' && !!selection.outcomeId && review.outcomeId === selection.outcomeId
+    // A blocked Start is read-only here, but a person can resolve it in Kana.
+    // The card can disappear before the Outcome moves to execution.
+    const waitingForStart = inReview && review.messageId && (!review.phase || review.phase === 'review') &&
+      (review.actions.some(action => action.action === 'approve-execution' && action.outcomeId === selection.outcomeId) ||
+        (await selectedChat(P))?.steps?.currentStepId === 'start')
+    if (waitingForStart || review.actions.some(canDecide) || review.blueprints.some(row => row.status === 'pending-review')) {
+      if (!review.messageId) await loadOutcomeBlueprints(P, generation)
+      else {
+        const source = { conversationId: selection.conversationId, kanaSessionId: selection.kanaSessionId, messageId: review.messageId }
+        await readReplyReview(P, selection, source, generation, review)
+      }
+    } else if (!inReview || !STARTED_PHASES.has(review.phase ?? '')) return
+    if (inReview) await pollStartedSessions(P, selection, generation)
   }
   if (generation === reviewGeneration && await isCurrent(P, selection)) await announceWaiting(P)
 }

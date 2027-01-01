@@ -219,7 +219,7 @@ export function settleTalk(steps: KanaSessionSteps, chat: KanaChat | null): Kana
 }
 
 /** The phases an Outcome reaches only by being started from Review. */
-const STARTED_PHASES = new Set(['execution', 'delivery', 'retro', 'completed'])
+export const STARTED_PHASES = new Set(['execution', 'delivery', 'retro', 'completed'])
 /** Review's last step, "Ready to start". */
 const START_STEP_ID = 'start'
 

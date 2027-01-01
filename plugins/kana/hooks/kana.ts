@@ -896,7 +896,8 @@ export function readReview(
   const echoed = isRecord(data.source) ? data.source : {}
   if (data.kind !== 'kanaeru-contextual-ui' || (['conversationId', 'kanaSessionId', 'messageId'] as const).some(key => echoed[key] !== source[key]))
     throw new Error(t('Those decisions belong to another reply.'))
-  const scope = list(data.outcomeScopes).find(isRecord)
+  // A gap for another Outcome can come before the session's own scope.
+  const scope = list(data.outcomeScopes).filter(isRecord).find(item => !data.outcomeId || item.outcomeId === data.outcomeId)
   const actions: KanaHumanAction[] = []
   const blueprints: KanaBlueprintRow[] = []
   let gates: string[] = []
