@@ -3,7 +3,7 @@ import type { KanaBlueprintRow, KanaGap } from '../types'
 import { journeyFlow, progress, prose } from './journey-flow'
 import { journeyPicture } from './journey-picture'
 import { artifactTypeLabel } from './kana'
-import { canConfirmList, canApproveJourney, taskOf, visibleJourneys, type Journey, type Layers, type LayerMove } from './layers'
+import { journeysApproved, canConfirmList, canApproveJourney, taskOf, visibleJourneys, type Journey, type Layers, type LayerMove } from './layers'
 import { text, type Json } from './steps'
 import { t } from './text'
 import { apart, say } from './translate'
@@ -24,7 +24,7 @@ export type Controls = {
   flag: (id: string) => Press
   expanded: readonly string[]
   toggle: (key: string) => Press
-  refresh: Press
+  refresh: Press; needsListRefresh: boolean
   gaps: KanaGap[]; gap: (item: KanaGap, index: number) => unknown
   blueprints: KanaBlueprintRow[]; blueprint: (bp: KanaBlueprintRow, prefix?: string, total?: number) => unknown
 }
@@ -199,7 +199,8 @@ export function layerView(els: Els, view: Layers, c: Controls) {
           </Button>
         ))}
       </Box>
-      {view.stale && <Text color="warning">{t('The review changed. Refresh before deciding.')}</Text>}
+      {view.recorded ? <Text color="success">{t('Decision saved.')}</Text>
+        : view.stale && <Text color="warning">{t('The review changed. Refresh before deciding.')}</Text>}
       {view.stale && <Button key="layers-refresh" label={t('Refresh review')} onPress={c.refresh} />}
       {c.saving && <Text>{t('Recording your decision…')}</Text>}
       {view.tab === 'outcome' ? (
@@ -232,10 +233,15 @@ export function layerView(els: Els, view: Layers, c: Controls) {
           <Text bold wrap="truncate-end">{say(prose(task.title))}</Text>
           {!!task.journeys.length && <Text dimColor>{progress(task.journeys)}</Text>}
           {!detail && prose(task.summary) !== prose(task.title) && fold('task', task.summary)}
+          {!detail && write && c.needsListRefresh && <Box flexDirection="column">
+            <Text color="warning">{t('This Task is still in review. Refresh first. If the list stays closed, ask @kana to reopen only this Task’s Journey list and keep the approvals.')}</Text>
+            <Button key="refresh-task-list" label={t('Refresh review')} onPress={c.refresh} />
+          </Box>}
           {!detail && canConfirmList(task) && task.journeys[0] && write &&
             <Box flexDirection="column">
+              <Text>{journeysApproved(task) ? t('Your Journey approvals still count. Confirm the list again to finish this Task review.')
+                : t('Confirm the list first. Approve each Journey separately.')}</Text>
               {fullList ? <Box flexDirection="column">
-                <Text>{t('Confirm the list first. Approve each Journey separately.')}</Text>
                 {task.journeys.map(j => <Text key={'list-' + j.id}>· {say(prose(j.title))}</Text>)}
                 <Button key={'confirm-list-' + task.id + '-' + view.snapshot} label={t('Confirm Journey list')} onPress={c.decide(task.journeys[0], 'review-list')} />
               </Box> : <Button key="show-list" label={t('Check Journey list ({0})', task.journeys.length)} onPress={c.toggle(listKey)} />}

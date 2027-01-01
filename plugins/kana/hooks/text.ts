@@ -7,6 +7,7 @@
 // has it and leaves the rest as sent. Text a model reads stays English.
 
 const JA = {
+  'The quiz result still needs confirmation. After passing, open Start Outcome in Kana. Check the result and runtime before starting. Then refresh this pane.': 'クイズ結果の確認が必要です。合格後、Kana で「アウトカムを開始」を開いてください。結果とランタイムを確認してから開始し、このパネルを更新してください。',
   'Open the Task decision or refresh the review.': 'タスクの確認画面を開くか、レビューを更新してください。',
   'Confirm the Journey list first.': '先にジャーニー一覧を確認してください。',
   'Check Journey list ({0})': 'ジャーニー一覧を表示（{0}）',
@@ -62,6 +63,9 @@ const JA = {
   '‹ Back': '‹ 戻る',
   'Task {0} of {1}': 'タスク {0}/{1}',
   'Confirm the list first. Approve each Journey separately.': 'まず一覧を確認してください。各ジャーニーは個別に承認します。',
+  'Decision saved.': '決定を保存しました。',
+  'Your Journey approvals still count. Confirm the list again to finish this Task review.': '各ジャーニーの承認は有効です。このタスクのレビューを完了するには、一覧をもう一度確認してください。',
+  'This Task is still in review. Refresh first. If the list stays closed, ask @kana to reopen only this Task’s Journey list and keep the approvals.': 'このタスクはまだレビュー中です。まずレビューを更新してください。一覧を確認できない場合は、承認を維持したまま、このタスクのジャーニー一覧だけを再度確認できるよう @kana に依頼してください。',
   'Confirm Journey list': 'ジャーニー一覧を確認',
   'No Journeys yet.': 'ジャーニーはまだありません。',
   '‹ Previous Journeys': '‹ 前のジャーニー',

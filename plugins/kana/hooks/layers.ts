@@ -17,6 +17,7 @@ export const visibleJourneys = (view: Layers) => {
   const selected = view.gallery || view.journeyId
   return selected ? journeys.filter(j => j.id === selected) : journeys.slice(view.page * 2, view.page * 2 + 2)
 }
+export const journeysApproved = (task: ReviewTask) => task.journeys.length > 0 && task.journeys.every(j => j.state === 'approved')
 export const canConfirmList = (task?: ReviewTask) => task?.listReviewed === false && task.listReviewReady &&
   task.journeys.length > 0 && task.journeys.every(j => j.holds.every(hold => hold.kind === 'being-written'))
 export const canApproveJourney = (j: Journey) => !j.holds.length && (j.state === 'waiting' || j.state === 'sent-back')
@@ -110,6 +111,7 @@ export async function readLayers(read: ReadLayer, scope: LayerScope, old: Layers
   if (byId.size !== journeys.length || byId.has('')) return fail()
   const tasks = items.filter(i => i.type === 'task').map(task => ({
     id: text(task.id), title: text(task.title), summary: text(task.summary),
+    inReview: task.status === 'in-review',
     listReviewReady: task.listReviewReady === true, listReviewed: typeof task.listReviewed === 'boolean' ? task.listReviewed : undefined,
     journeys: strings(task.journeyIds).map(id => {
       const entry = byId.get(id)

@@ -12,6 +12,7 @@ type Decision = {
 // A card decides exactly one displayed Journey. Never fall back to the Task action.
 export async function decideJourney(P: Port, request: Decision): Promise<boolean> {
   const view = await P.state.layers.get()
+  if (view?.recorded) return false
   let saved = false
   let sent = false
   const failure = async () => {
@@ -58,7 +59,7 @@ export async function decideJourney(P: Port, request: Decision): Promise<boolean
           receipt.journey.state !== (asked.action === 'approve' ? 'approved' : 'sent-back'))) return failure()
       // Retire the old controls before the in-flight guard releases this press.
       await P.state.layers.set(held => held && sameSession(held, view, view.server) && held.snapshot === view.snapshot
-        ? { ...held, stale: true } : held)
+        ? { ...held, stale: true, recorded: true } : held)
       saved = true
     } catch {
       await failure()

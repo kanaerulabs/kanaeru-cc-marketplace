@@ -5,7 +5,7 @@
 // the person ran.
 
 import { journeyPage, screenCaptions } from './journey-preview'
-import { type Layers, type LayerMove, type ReadLayer, type Preview, readLayers, readScenarios, sameSession, sameLayer, taskOf, visibleJourneys } from './layers'
+import { journeysApproved, type Layers, type LayerMove, type ReadLayer, type Preview, readLayers, readScenarios, sameSession, sameLayer, taskOf, visibleJourneys } from './layers'
 import type {
   InboxCard, SourceItem, SourceMenu, SourceKind,
   KanaChoice, KanaComposer, KanaTarget,
@@ -1414,9 +1414,17 @@ export async function pick(P: Port, questionId: string, optionId: string): Promi
     return question ? { ...answer, picks: togglePick(answer.picks, question, optionId) } : answer
   })
 }
-/** The words typed for one question. */
-export async function note(P: Port, questionId: string, text: string): Promise<void> {
-  await writing(P, answer => ({ ...answer, notes: { ...answer.notes, [questionId]: text } }))
+/** Save the edit and any move to the next field together, only for the field that raised it. */
+export async function note(P: Port, round: KanaRound, at: number, saves: number, text: string, submit = false): Promise<void> {
+  await P.state.picks.set(answer => {
+    if (!answer || answer.binding !== round.binding || answer.at !== at || (answer.saves ?? 0) !== saves) return answer
+    const notes = { ...answer.notes, [round.questions[at]!.id]: text }
+    if (!submit) return { ...answer, notes }
+    // Enter clears the host field. Open the next one, or reopen this one even if its text is unchanged.
+    return at + 1 < round.questions.length
+      ? { ...answer, notes, seed: notes, at: at + 1 }
+      : { ...answer, notes, seed: notes, saves: saves + 1 }
+  })
 }
 /** Which of the round's questions is on screen. */
 export async function showQuestion(P: Port, at: number): Promise<void> {
@@ -1565,6 +1573,16 @@ async function readReplyReview(P: Port, selection: KanaSelection, source: Displa
   if (partialBlueprints) await loadOutcomeBlueprints(P, generation)
 }
 
+// An older server can keep both the list and the Journeys approved after a Task edit.
+// Its pending card warrants another read, never a second approval or a Task-wide write.
+export function needsListRefresh(layer: Layers, review: KanaReview | null): boolean {
+  const task = taskOf(layer)
+  return !!task?.inReview && task.listReviewed === true && journeysApproved(task) &&
+    !!review?.messageId && inScope(layer, review) && review.actions.some(action =>
+      action.action === 'review-task-journeys' && action.targetId === task.id &&
+      action.outcomeId === layer.outcomeId && canDecide(action))
+}
+
 // Another pane can approve without adding a reply. Recheck only the decision
 // in view, without changing the chat, drafts or capability.
 export async function pollPendingReview(P: Port): Promise<void> {
@@ -1597,7 +1615,7 @@ export async function pollPendingReview(P: Port): Promise<void> {
     // Only ask for its summary while a pending card is on screen.
     const layer = await P.state.layers.get()
     if (layer?.canDecide && layer.tab === 'tasks' && !layer.stale && sameSession(layer, selection, activeServer(await P.state.server.get())) &&
-        (taskOf(layer)?.listReviewed === false || visibleJourneys(layer).some(j => j.state !== 'approved'))) {
+        (taskOf(layer)?.listReviewed === false || needsListRefresh(layer, review) || visibleJourneys(layer).some(j => j.state !== 'approved'))) {
       const before = layerGeneration
       const summary = await layerRead(P, layer)('kanaeru_read_review', { outcomeId: layer.outcomeId }).catch(() => undefined)
       if (summary?.outcomeId === layer.outcomeId && text(summary.snapshot) && summary.snapshot !== layer.snapshot &&
@@ -2162,9 +2180,12 @@ export async function loadLayers(P: Port): Promise<void> {
     const next = await readLayers(layerRead(P, scope), scope, old)
     if (!await current()) return
     next.canDecide = P.journeyReviewAvailable === true
-    await P.state.layers.set(held => generation !== layerGeneration ? held :
-      held && sameLayer(held, next) ? { ...next, flags: held.flags, inlinePicture: held.inlinePicture } : next)
-    await readVisible(P, next, generation)
+    // A delayed read must not re-enable a snapshot whose decision was recorded.
+    const currentView = await P.state.layers.set(held => {
+      if (generation !== layerGeneration || (held?.recorded && held.snapshot === next.snapshot && sameSession(held, next, server))) return held
+      return held && sameLayer(held, next) ? { ...next, flags: held.flags, inlinePicture: held.inlinePicture } : next
+    })
+    if (currentView && await current()) await readVisible(P, currentView, generation)
   } catch {
     if (!await current()) return
     if (old) await P.state.layers.set(held => held && sameLayer(held, old) ? { ...held, stale: true } : held)

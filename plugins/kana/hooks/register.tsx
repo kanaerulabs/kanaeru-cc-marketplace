@@ -514,6 +514,8 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
     return { first, allWaiting, lead }
   }
   const { first, allWaiting, lead } = pendingActions()
+  const leadLabel = first?.kind === 'blueprint' && inFlight.includes(K.pressKey.open(first.artifactId!))
+    ? `${t('Opening the Blueprint')}…` : first?.actionLabel ?? ''
   const listed = heldSessions && selection && heldSessions.conversationId === selection.conversationId ? heldSessions.items : []
   const map = workspaceMap(listed, heldSessions && selection && heldSessions.conversationId === selection.conversationId ? heldSessions.outcomes ?? [] : [])
   const sessionTabs = () => {
@@ -568,7 +570,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
               {'  '}{first.title}<Text dimColor> · {first.detail}</Text>
             </Text>
             <Box flexDirection="row" flexWrap="wrap" gap={1}>
-              <Button key="waiting-primary" label={first.kind === 'blueprint' && inFlight.includes(K.pressKey.open(first.artifactId!)) ? `${t('Opening the Blueprint')}…` : first.actionLabel} variant="primary" onPress={lead} />
+              <Button key="waiting-primary" label={leadLabel} variant="primary" onPress={lead} />
               {allWaiting.length > 1 && !hasSteps && screen !== 'review' && (
                 <Button key="waiting-all" label={t('All {0} on Overview', allWaiting.length)} dimColor onPress={go('review', K.loadOverview)} />
               )}
@@ -1002,6 +1004,8 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         {picker && !blocked && current && runtimePicker(picker, current)}
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
           {newest && <Button key="latest" label={unread ? t('New reply ↓') : t('Latest')} variant={unread ? 'primary' : undefined} onPress={jump} />}
+          {surface === 'desktop' && lead && leadLabel &&
+            <Button key="latest-decision" label={leadLabel} onPress={lead} />}
           {web && <Button key="files-toggle" label={t('Files')} onPress={toggleExpanded('files-' + thread)} />}
         </Box>
         {web && expanded.includes('files-' + thread) && <Link key="files" label={t('Attach files in Kana')} href={web + '/chat/' + encodeURIComponent(selection.conversationId) + '?sessionId=' + encodeURIComponent(session.id)} />}
@@ -1028,7 +1032,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       act, pictureTypes: PICTURE_TYPES,
       issue: key => inlineIssue(els, key),
       expanded, toggle: toggleExpanded, width, surface, pictures: drawsPicture, saving: inFlight.includes('journey-review'),
-      refresh: act(K.loadOverview), move,
+      refresh: act(K.loadOverview), move, needsListRefresh: K.needsListRefresh(layers, review),
       gaps: heldGaps?.conversationId === layers.conversationId ? heldGaps.byOutcome[layers.outcomeId] ?? [] : [],
       gap: (gap, i) => gapCard(els, gap, i, (q, words) => act(P => K.answerGap(P, q.outcomeId, q.gapId, words))),
       blueprints: layerBlueprints(layers, rows, artifactTypeLabel).map(bp => {
@@ -1586,6 +1590,8 @@ function roundView(els: Els, round: KanaRound, chosen: KanaPicks | null): unknow
   const hasOptions = question.options.length > 0
   const left = round.questions.filter(item => !isQuestionAnswered(item, picks, notes)).length
   const isLast = at === round.questions.length - 1
+  const saves = chosen?.saves ?? 0
+  const field = isLast && saves ? `saved-${saves}-note-${question.id}` : `note-${question.id}`
   return (
     <Box key="round" flexDirection="column" gap={1} borderStyle="round" borderColor="claude" paddingX={1}>
       <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
@@ -1621,14 +1627,11 @@ function roundView(els: Els, round: KanaRound, chosen: KanaPicks | null): unknow
             })}
           </Box>
         )}
-        <Input key={`note-${question.id}`} label={hasOptions ? t('Your own words (optional)') : t('Your answer')}
+        <Input key={field} label={hasOptions ? t('Your own words (optional)') : t('Your answer')}
           placeholder={hasOptions ? t('Add a note for Kana') : t('Type your answer')} value={chosen?.seed[question.id] ?? ''}
           submitLabel={t(isLast ? 'save' : 'next')}
-          onInput={value => void act(P => K.note(P, question.id, value))()}
-          onSubmit={value => void act(async P => {
-            await K.note(P, question.id, value)
-            if (!isLast) await K.showQuestion(P, at + 1)
-          })()} />
+          onInput={value => void act(P => K.note(P, round, at, saves, value))()}
+          onSubmit={value => void act(P => K.note(P, round, at, saves, value, true))()} />
       </Box>
       {inlineIssue(els, K.pressKey.round(round))}
       <Box key="round-actions" flexDirection="row" flexWrap="wrap" gap={1}>
@@ -1992,6 +1995,13 @@ function sessionStepsView(els: Els, view: {
   const rail = groupRail(steps)
   const unmarked = noProgress(steps)
   const current = shown.current
+  // A blocked Start belongs to the waiting step, even when Kana's last reply
+  // belongs to the quiz. Keep it out of the list of actionable decisions.
+  const blockedStart = view.session.sessionType === 'review' && current?.id === 'start' &&
+    current.status === 'waiting' && view.review?.phase === 'review'
+    ? view.review.actions.find(action => action.action === 'approve-execution' &&
+      action.outcomeId === view.session.outcomeId && action.status === 'blocked')
+    : undefined
   // Messages with no step (a session from before Kana marked steps) sit under
   // the step Kana is on, else the step of her newest message, else the first.
   const loose = looseWords(view.chat)
@@ -2066,6 +2076,14 @@ function sessionStepsView(els: Els, view: {
       <Box key={`step-${step.id}`} flexDirection="column" gap={1}>
         {card}
         <Box key={`step-open-${step.id}`} flexDirection="column" gap={1} paddingLeft={4} paddingRight={1}>
+          {isNow && blockedStart && view.review ? (
+            <Box key="start-blocked" flexDirection="column" borderStyle="round" borderColor="warning" paddingX={1}>
+              {/\bquizPassed\b/.test(blockedStart.disabledReason ?? '') ? (
+                <Text>{t('The quiz result still needs confirmation. After passing, open Start Outcome in Kana. Check the result and runtime before starting. Then refresh this pane.')}</Text>
+              ) : null}
+              {decisionCard(els, view.review, blockedStart, 0) as never}
+            </Box>
+          ) : null}
           {thread(step.id, words.get(step.id) ?? []) as never}
           {holdsLoose && step.id !== TALK_STEP_ID ? <Text key={`loose-note-${step.id}`} dimColor>{t(loose.length === 1 ? "Kana didn't link this message to a step, so it shows here." : "Kana didn't link these messages to a step, so the newest show here.")}</Text> : null}
           {holdsLoose ? (thread(`loose-${step.id}`, loose) as never) : null}

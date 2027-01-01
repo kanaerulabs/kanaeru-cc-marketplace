@@ -98,7 +98,7 @@ export type Journey = {
   requirements: string[]; promises: string[]; screens: string[]; scenarios: string[]
   flow: { id: string; actor: string; text: string }[]; parts: { blueprint: string; total: number }[]; holds: { kind: string; text?: string; blueprints?: string[] }[]; feedback: string; changed: boolean
 }
-export type ReviewTask = { id: string; title: string; summary: string; listReviewed?: boolean; listReviewReady: boolean; journeys: Journey[] }
+export type ReviewTask = { id: string; title: string; summary: string; inReview?: boolean; listReviewed?: boolean; listReviewReady: boolean; journeys: Journey[] }
 export type ReviewQuestion = { id: string; text: string; answer: string; pending: boolean; context: string }
 export type ScreenCaption = { id: string; title: string; summary: string; scenarioIds?: string[] }
 export type Preview = { rows?: SketchRow[]; lines: string[]; shot?: string; width?: number; height?: number }
@@ -115,7 +115,7 @@ export type Layers = LayerScope & {
   tab: LayerTab; taskId: string; journeyId: string; page: number
   scenarios?: { id: string; text: string; flowPointId: string; shownBy: string }[]; previews: Record<string, Preview>
   gallery?: string; captions?: ScreenCaption[]
-  flags: string[]; screen: number; stale?: boolean; canDecide?: boolean
+  flags: string[]; screen: number; stale?: boolean; recorded?: boolean; canDecide?: boolean
 }
 
 export type KanaSessions = {
@@ -270,6 +270,8 @@ export type KanaPicks = {
   at: number
   /** The words each answer field opened with: the saved notes when its question was last shown. Never redrawn while the person types. */
   seed: Record<string, string>
+  /** Remount the last field after Enter. Older drafts start at zero. */
+  saves?: number
 }
 
 export type KanaHumanActionKind =
