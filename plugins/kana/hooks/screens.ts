@@ -13,7 +13,7 @@ import type { SketchPart, SketchRow } from '../types'
 import { isUrlPrototype, SCREEN } from './blueprint-draw'
 import { isRecord, list, text, type Json } from './steps'
 
-export type Screen = { id: string; title: string; html: string; preview?: boolean; staticOnly?: boolean }
+export type Screen = { id: string; title: string; html: string; preview?: boolean; compact?: boolean; staticOnly?: boolean }
 
 /** Screens pictured of one Blueprint; the rest keep their outline. */
 export const MOST_SCREENS = 12

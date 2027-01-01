@@ -44,6 +44,8 @@ const ANSWER_MS = 20_000
 const IDLE_MS = 5 * 60_000
 const TALLEST = 3000
 const LEAST = 360
+// Journey cards and working mockups have about the width of a phone.
+const CARD = { width: 480, height: 440 }
 /** What an `Svg` holds, less its own words. */
 const MOST_PICTURE = 128_000
 
@@ -78,7 +80,7 @@ const w=document.createTreeWalker(n,4);while(w.nextNode())if(w.currentNode.data.
 return control('button',n.innerText||label||'',n,{on,extra})}
 n.childNodes.forEach(c=>walk(c,extra))}
 walk(root(),false)
-return{parts:parts.filter(p=>p.text||p.ref!==undefined).slice(0,300),words:[...words].filter(Boolean),end:Math.ceil(Math.max(0,...[...document.body.querySelectorAll('*')].filter(e=>!e.childElementCount&&isSeen(e)&&getComputedStyle(e).position!=='fixed').map(e=>e.getBoundingClientRect().bottom))),height:Math.ceil(Math.max(document.documentElement.scrollHeight,document.body.scrollHeight))}}
+return{width:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth),parts:parts.filter(p=>p.text||p.ref!==undefined).slice(0,300),words:[...words].filter(Boolean),end:Math.ceil(Math.max(0,...[...document.body.querySelectorAll('*')].filter(e=>!e.childElementCount&&isSeen(e)&&getComputedStyle(e).position!=='fixed').map(e=>e.getBoundingClientRect().bottom))),height:Math.ceil(Math.max(document.documentElement.scrollHeight,document.body.scrollHeight))}}
 const boxes=()=>items.map(e=>{const r=e.getBoundingClientRect();return[r.left,r.top,r.width,r.height]})
 const set=(o,p,v)=>{const was=o[p];o[p]=v;undo.push(()=>{if(o[p]===v)o[p]=was})}
 const dress=words=>{const w=document.createTreeWalker(document.body,4),own=t=>Object.hasOwn(words,t)
@@ -141,7 +143,7 @@ function talk(pipe: Pipe, after: LiveEngine['after']) {
 }
 
 /** `shown` is how much of its height the picture keeps: empty ground under the last thing on it is left off. */
-type Page = { target: string; staticOnly?: boolean; session: string; context: number; height: number; shown: number }
+type Page = { target: string; staticOnly?: boolean; session: string; context: number; width: number; height: number; shown: number }
 
 export function liveScreens(engine: LiveEngine) {
   let browser: { pipe: Pipe; call: ReturnType<typeof talk> } | undefined
@@ -204,10 +206,11 @@ export function liveScreens(engine: LiveEngine) {
     }
     throw why instanceof Error ? why : new Error('the screen did not open')
   }
-  const resize = async (page: Page, height: number) => {
-    if (page.height === height) return
+  const resize = async (page: Page, height: number, width = page.width) => {
+    if (page.height === height && page.width === width) return
+    page.width = width
     page.height = height
-    await browser!.call('Emulation.setDeviceMetricsOverride', { width: SCREEN.width, height, deviceScaleFactor: 1, mobile: false }, page.session)
+    await browser!.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, page.session)
   }
   const openPage = async (screen: Screen): Promise<Page | undefined> => {
     if (!browser) {
@@ -217,8 +220,9 @@ export function liveScreens(engine: LiveEngine) {
     }
     const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
     const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
-    const page: Page = { target: String(targetId), staticOnly: screen.staticOnly, session: String(sessionId), context: 0, height: 0, shown: SCREEN.height }
-    await resize(page, SCREEN.height)
+    const size = screen.compact ? CARD : SCREEN
+    const page: Page = { target: String(targetId), staticOnly: screen.staticOnly, session: String(sessionId), context: 0, width: size.width, height: 0, shown: size.height }
+    await resize(page, size.height)
     // Keep private HTML off disk and out of URLs. Send the sandboxed document over the existing pipe.
     const { frameTree } = await browser.call('Page.getFrameTree', {}, page.session)
     if (!isRecord(frameTree) || !isRecord(frameTree.frame) || typeof frameTree.frame.id !== 'string')
@@ -241,11 +245,21 @@ export function liveScreens(engine: LiveEngine) {
 
   const look = async (page: Page, dress: Dress): Promise<KanaLive> => {
     let seen = await ask(page, 'look()')
-    // Everything is measured and pictured at once, below the fold too.
-    const wanted = isRecord(seen) ? Math.min(TALLEST, Math.max(SCREEN.height, Number(seen.height) || 0)) : SCREEN.height
-    if (wanted > page.height) {
-      await resize(page, wanted)
+    // Recheck for horizontal overflow after growth. A fixed-width mockup
+    // needs the original viewport, including its own height measurement.
+    const fitHeight = async () => {
+      if (!isRecord(seen)) return
+      const wanted = Math.min(TALLEST, Number(seen.height))
+      if (wanted > page.height) {
+        await resize(page, wanted)
+        seen = await ask(page, 'look()')
+      }
+    }
+    await fitHeight()
+    if (page.width === CARD.width && isRecord(seen) && Number(seen.width) > page.width) {
+      await resize(page, SCREEN.height, SCREEN.width)
       seen = await ask(page, 'look()')
+      await fitHeight()
     }
     if (!isRecord(seen)) throw new Error('the screen could not be read')
     page.shown = Math.min(page.height, Math.max(LEAST, (Number(seen.end) || page.height) + 32))
@@ -254,15 +268,17 @@ export function liveScreens(engine: LiveEngine) {
     if (dress.isPictured) await ask(page, `dress(${JSON.stringify(dress.words)})`)
     try {
       const shot = dress.skipCapture ? '' : await picture(page)
-      return { rows, extras, words, shot, height: page.shown, wordsIn: dress.wordsIn }
+      return { rows, extras, words, shot, width: page.width, height: page.shown, wordsIn: dress.wordsIn }
     } finally {
       if (dress.isPictured) await ask(page, 'undress()')
     }
   }
   /** The screen as a picture an `Svg` can hold: whole where it fits, else pressed harder. */
   const picture = async (page: Page): Promise<string> => {
-    for (const as of [{ format: 'png' }, { format: 'jpeg', quality: 80 }, { format: 'jpeg', quality: 45 }]) {
-      const { data } = await browser!.call('Page.captureScreenshot', { ...as, clip: { x: 0, y: 0, width: SCREEN.width, height: page.shown, scale: 1 } }, page.session)
+    const retina = page.width === CARD.width && page.shown <= 1500
+    const formats = [{ format: 'png' }, { format: 'jpeg', quality: 80 }, { format: 'jpeg', quality: 45 }]
+    for (const [index, as] of (retina ? [{ format: 'png' }, ...formats] : formats).entries()) {
+      const { data } = await browser!.call('Page.captureScreenshot', { ...as, clip: { x: 0, y: 0, width: page.width, height: page.shown, scale: retina && index === 0 ? 2 : 1 } }, page.session)
       if (typeof data === 'string' && data.length < MOST_PICTURE && /^[A-Za-z0-9+/=]+$/.test(data)) return `data:image/${as.format};base64,${data}`
     }
     return ''
@@ -281,7 +297,7 @@ export function liveScreens(engine: LiveEngine) {
   }
   const perform = async (page: Page, act: LiveAct) => {
     if (act.kind === 'press') await click(page, await ask(page, `point(${act.ref})`))
-    else if (act.kind === 'point') await click(page, await ask(page, `near(${act.x * SCREEN.width},${act.y * page.shown})`))
+    else if (act.kind === 'point') await click(page, await ask(page, `near(${act.x * page.width},${act.y * page.shown})`))
     else if (act.kind === 'choose') await ask(page, `choose(${act.ref},${act.at})`)
     else if (act.kind === 'key') await press(page, act.key)
     else {

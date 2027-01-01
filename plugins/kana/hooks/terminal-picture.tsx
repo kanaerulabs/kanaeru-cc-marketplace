@@ -6,7 +6,7 @@ import { pictureLabels } from './picture-words'
 import { apart, say } from './translate'
 
 type Els = ReturnType<EngineInterface['ui']['resolve']>
-type Picture = Partial<Pick<KanaLive, 'shot' | 'height'>>
+type Picture = Partial<Pick<KanaLive, 'shot' | 'height' | 'width'>>
 const PNG = 'data:image/png;base64,'
 
 // Claude Code chooses between the image and its alternative at draw time.
@@ -18,8 +18,9 @@ export function screenshotAlt(title: string) {
 export function terminalPicture(els: Els, picture: Picture, width: number, alt: string, key: string) {
   const { Image } = els as ElementTable<'terminal'>
   if (!Image || !picture.shot?.startsWith(PNG)) return null
-  const columns = Math.min(160, Math.max(1, Math.floor(width)))
-  const rows = Math.max(1, Math.round(columns * (picture.height ?? SCREEN.height) / (2 * SCREEN.width)))
+  const ratio = (picture.height ?? SCREEN.height) / (2 * (picture.width || SCREEN.width))
+  const columns = Math.max(1, Math.floor(Math.min(160, width, 255 / ratio)))
+  const rows = Math.max(1, Math.round(columns * ratio))
   return <Image key={key} columns={columns} rows={rows} alt={alt} source={{ png: picture.shot.slice(PNG.length) }} />
 }
 

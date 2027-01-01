@@ -288,7 +288,8 @@ function shotView(els: Els, live: KanaLive, title: string, view: ScreenView): un
   const { Box, Text } = els
   const { Svg } = els as ElementTable<'desktop'>
   const width = Math.round(Math.min(SCREEN.width, Math.max(240, view.columns * 8)) * view.zoom)
-  const height = Math.round((width * live.height) / SCREEN.width)
+  const sourceWidth = live.width || SCREEN.width
+  const height = Math.round((width * live.height) / sourceWidth)
   // Desktop measures the SVG in pixels. A percentage Client height collapses
   // to one row over it. Reserve enough 20 px Desktop rows for the full image.
   const imageRows = height / 20
@@ -298,7 +299,7 @@ function shotView(els: Els, live: KanaLive, title: string, view: ScreenView): un
       <Box overflowX="scroll">
         <Box key="screen-stage" position="relative" alignSelf="flex-start" flexShrink={0}>
           <Svg width={width} height={height} alt={t('The {0} screen', say(title))}
-            source={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SCREEN.width} ${live.height}" width="${width}" height="${height}"><image href="${live.shot}" width="${SCREEN.width}" height="${live.height}"/></svg>`} />
+            source={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sourceWidth} ${live.height}" width="${width}" height="${height}"><image href="${live.shot}" width="${sourceWidth}" height="${live.height}"/></svg>`} />
           <Box position="absolute" top={0} left={0} width="100%" height="100%">
             {h("Client", { module: "./touch.tsx", key: "screen-touch", props: { imageRows }, width: "100%", height: Math.ceil(imageRows) })}
           </Box>

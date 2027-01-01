@@ -28,7 +28,8 @@ export function journeyPicture(els: ReturnType<EngineInterface['ui']['resolve']>
   const ux = c.blueprints.find(bp => bp.artifactType === 'ux-mockup' && bp.phase !== 'baseline')
   const caption = view.captions?.find(p => p.id === id)
   const width = Math.min(large ? SCREEN.width : 520, Math.max(120, (c.width - (large ? 4 : 10)) * 7))
-  const height = Math.round(width * (screen?.height ?? SCREEN.height) / SCREEN.width)
+  const sourceWidth = screen?.width || SCREEN.width
+  const height = Math.round(width * (screen?.height ?? SCREEN.height) / sourceWidth)
   const hasLayout = Boolean(screen?.rows?.length || screen?.lines.length)
   const native = screen && (c.surface === 'desktop' || c.surface === 'terminal') && terminalPicture(els, screen,
     large ? c.width - 5 : Math.min(90, c.width - 10),
@@ -40,7 +41,7 @@ export function journeyPicture(els: ReturnType<EngineInterface['ui']['resolve']>
   const available = Boolean(native || screen?.lines.length || screen?.rows?.length || (screen?.shot && c.pictures && Svg))
   const picture = () => screen?.shot && c.surface !== 'terminal' && Svg
         ? <Svg width={width} height={height} alt={t('The {0} screen', say(caption?.title || j.title))}
-            source={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SCREEN.width} ${screen.height}"><image href="${screen.shot}" width="${SCREEN.width}" height="${screen.height}"/></svg>`} />
+            source={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sourceWidth} ${screen.height}"><image href="${screen.shot}" width="${sourceWidth}" height="${screen.height}"/></svg>`} />
         : screen?.rows?.length ? sketchView(els, { rows: screen.rows.slice(0, large ? undefined : detail ? 12 : 6) }, Math.max(14, c.width - (large ? 5 : 10))) as never
         : screen?.lines.length ? <Text>{screen.lines.slice(0, large ? 20 : detail ? 12 : 6).join('\n')}</Text>
         : <Text dimColor>{screen || view.stale ? (view.canDecide ? t('Preview unavailable') : t('This server does not offer pane previews. Open the UX mockup Blueprint.')) : t('Loading preview…')}</Text>

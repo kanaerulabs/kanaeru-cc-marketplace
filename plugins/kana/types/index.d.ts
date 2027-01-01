@@ -101,7 +101,7 @@ export type Journey = {
 export type ReviewTask = { id: string; title: string; summary: string; listReviewed?: boolean; listReviewReady: boolean; journeys: Journey[] }
 export type ReviewQuestion = { id: string; text: string; answer: string; pending: boolean; context: string }
 export type ScreenCaption = { id: string; title: string; summary: string; scenarioIds?: string[] }
-export type Preview = { rows?: SketchRow[]; lines: string[]; shot?: string; height?: number }
+export type Preview = { rows?: SketchRow[]; lines: string[]; shot?: string; width?: number; height?: number }
 export type LayerBlueprint = Pick<KanaBlueprintRow, 'artifactId' | 'artifactType' | 'version'> & { total: number }
 export type Layers = LayerScope & {
   inlinePicture?: {
@@ -356,6 +356,7 @@ export type KanaLive = {
   words: string[]
   /** A `data:` address, '' where none was made. */
   shot: string
+  width?: number
   height: number
   /** Names the words the picture was taken in; '' for the screen's own. */
   wordsIn: string

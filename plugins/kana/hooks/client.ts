@@ -1865,7 +1865,7 @@ async function onScreen(P: Port, id: string, work: (screen: Screen) => Promise<K
     const screen = screens[index]
     if (!screen) return
     // The order is fixed for this revision. Distinct IDs can have the same sanitized filename.
-    const live = await work({ ...screen, id: `${fileName(held.artifactId)}-v${pageVersion}-screen-${index}` })
+    const live = await work({ ...screen, compact: true, id: `${fileName(held.artifactId)}-v${pageVersion}-screen-${index}` })
     if (!live) return void (await note(t('No browser was found to run the screens, so their outline is shown.')))
     await P.state.screens.set(now => (isSame(now, held) ? { ...now!, live: { ...now!.live, [id]: live } } : now))
   } catch (error) {
@@ -2196,7 +2196,7 @@ async function readVisible(P: Port, view: Layers, generation: number) {
     if (!id || Object.keys(previews).length >= 2) continue
     const key = 'screen-' + id
     const cached = view.previews[key]
-    if (cached?.lines.length || cached?.rows?.length || cached?.shot) previews[key] = cached
+    if (cached && (!cached.shot || cached.width) && (cached.lines.length || cached.rows?.length || cached.shot)) previews[key] = cached
     else {
       try {
         const page = await journeyPage(read, view, id, captions ?? [])
@@ -2208,10 +2208,10 @@ async function readVisible(P: Port, view: Layers, generation: number) {
         const { html, lines, runsScripts } = page
         const screen = {
           id: JSON.stringify([view.server, view.conversationId, view.kanaSessionId, view.snapshot, id, runsScripts]),
-          title: j.title, html, preview: true, staticOnly: !runsScripts,
+          title: j.title, html, preview: true, compact: true, staticOnly: !runsScripts,
         }
         const live = await P.live.show(screen, { words: {}, wordsIn: '', isPictured: true }).catch(() => undefined)
-        previews[key] = { lines, rows: live?.rows, shot: live?.shot, height: live?.height }
+        previews[key] = { lines, rows: live?.rows, shot: live?.shot, width: live?.width, height: live?.height }
       } catch {
         previews[key] = { lines: [] }
       }
