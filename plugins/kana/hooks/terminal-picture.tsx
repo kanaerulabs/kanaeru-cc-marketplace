@@ -1,5 +1,6 @@
 import type { ElementTable, EngineInterface } from 'claude-code'
 import type { KanaLive, KanaPicture } from '../types'
+import { t } from './text'
 import { SCREEN } from './blueprint-draw'
 import { pictureLabels } from './picture-words'
 import { apart, say } from './translate'
@@ -7,6 +8,11 @@ import { apart, say } from './translate'
 type Els = ReturnType<EngineInterface['ui']['resolve']>
 type Picture = Partial<Pick<KanaLive, 'shot' | 'height'>>
 const PNG = 'data:image/png;base64,'
+
+// Claude Code chooses between the image and its alternative at draw time.
+export function screenshotAlt(title: string) {
+  return t('{0} · No inline image here. View it in Claude Desktop.', title)
+}
 
 // The host draws the original PNG where supported and its alt text elsewhere.
 export function terminalPicture(els: Els, picture: Picture, width: number, alt: string, key: string) {

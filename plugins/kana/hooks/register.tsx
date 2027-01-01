@@ -2254,7 +2254,8 @@ function blueprintView(
   const hasScreens = !bp.summary && Boolean(drawing?.groups.some(group => group.screenId))
   const part = drawing?.groups[Math.min(view.group, drawing.groups.length - 1)]
   const shown = hasScreens ? part?.screenId : undefined
-  const live = shown ? screens?.live[shown] : undefined
+  const needsRestart = Boolean(shown && screens?.live[shown] && view.showsScreens && !K.hasPrototype(bp))
+  const live = shown && !needsRestart ? screens?.live[shown] : undefined
   if (Svg && live?.shot && shown) {
     // The words on the picture are drawn into it, so a translation that has landed is a new picture.
     const words = Object.fromEntries(apart(() => live.words.map(word => [word, say(word)] as const)).filter(([word, said]) => word !== said))
@@ -2306,6 +2307,7 @@ function blueprintView(
             : <Text dimColor>{t('Open a session for this Outcome to ask about the Blueprint.')}</Text>}
         </Box>
         {leadsWithPicture ? picture : null}
+        {needsRestart && <Button key="restart-preview" label={t('Restart preview')} onPress={act(P => K.loadScreen(P, view.drawsPicture))} />}
         {hasScreens && live?.shot && Svg ? zoomControls(els, view.zoom, zoomTo) : null}
         {leadsWithPicture && drawing ? (
           <Button key="cards" plain onPress={toggle}>{view.showsCards ? '▾ ' : '▸ '}{t('The same as cards')}</Button>

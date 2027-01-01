@@ -76,7 +76,7 @@ In Planning or Review, open **Outcome** to see the goal and its Blueprints. **Qu
 
 1. Choose a Task. Select **Enlarge** on a Journey card to browse its screens.
    - In terminals such as Orca and Antigravity, the pane draws the layout with text and controls. **Show screenshot** displays the original image if the terminal supports inline images.
-   - In Claude Desktop, open the UX mockup Blueprint and use the controls below the image to try the prototype.
+   - In Claude Desktop, open the UX mockup Blueprint to try the prototype. Click inside the image or use the controls below it. If you see **Restart preview** after a reload, select it to start the mockup from its first screen.
 2. Select **Look inside** to check requirements, steps and scenarios. Expand **Under the hood** to see the related Blueprints. Select a name to open the full revision. **Back to the Journey** returns you to the same card.
 3. If Kana asks you to **Confirm Journey list**, check that the Task includes the right Journeys. This records the list only.
 4. Choose **Approve** on a card to approve just that Journey. To request a change, flag a scenario or write a note and choose **Send back**.

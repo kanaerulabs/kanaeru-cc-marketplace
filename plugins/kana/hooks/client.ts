@@ -1847,13 +1847,18 @@ const fileName = (value: string) => value.replace(/[^\w-]+/g, '-').slice(0, 60)
 let prototype: { artifactId: string; version: number; pageVersion: number; screens: Promise<Screen[]>; isPictured: boolean; dress: Map<string, Pick<Dress, 'words' | 'wordsIn'>> } | undefined
 const dressOf = (id: string): Dress => ({ words: {}, wordsIn: '', ...prototype?.dress.get(id), isPictured: prototype?.isPictured ?? false })
 
+/** A plugin reload can keep the last frame without its browser. */
+export function hasPrototype(held: KanaBlueprint): boolean {
+  return isSame(prototype ?? null, held)
+}
+
 /** Runs `work` on one screen of the open mockup and keeps what it shows now. */
 async function onScreen(P: Port, id: string, work: (screen: Screen) => Promise<KanaLive | undefined>): Promise<void> {
   const held = await P.state.blueprint.get()
   if (!held) return
   const note = (text: string) => P.state.screens.set(now => (isSame(now, held) ? { ...now!, note: text } : now))
   try {
-    if (!isSame(prototype ?? null, held)) return
+    if (!hasPrototype(held)) return
     const { pageVersion, screens: pending } = prototype!
     const screens = await pending
     const index = screens.findIndex(item => item.id === id)

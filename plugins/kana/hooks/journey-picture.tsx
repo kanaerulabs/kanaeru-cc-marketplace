@@ -1,4 +1,4 @@
-import { terminalPicture } from './terminal-picture'
+import { screenshotAlt, terminalPicture } from './terminal-picture'
 import type { ElementTable, EngineInterface } from 'claude-code'
 import type { Layers, Journey, KanaBlueprintRow } from '../types'
 import type { LayerMove } from './layers'
@@ -32,7 +32,8 @@ export function journeyPicture(els: ReturnType<EngineInterface['ui']['resolve']>
   const hasLayout = Boolean(screen?.rows?.length || screen?.lines.length)
   const native = screen && (c.surface === 'desktop' || c.surface === 'terminal') && terminalPicture(els, screen,
     large ? c.width - 5 : Math.min(90, c.width - 10),
-    t('The {0} screen', say(caption?.title || j.title)), 'cover-' + j.id)
+    c.surface === 'terminal' ? screenshotAlt(say(caption?.title || j.title)) : t('The {0} screen', say(caption?.title || j.title)),
+    'cover-' + j.id)
   const disclosure = native && c.surface === 'terminal' && hasLayout
     ? JSON.stringify(['screenshot', view.snapshot, j.id, id]) : undefined
   const showImage = !disclosure || c.expanded.includes(disclosure)

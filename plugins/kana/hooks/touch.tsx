@@ -8,7 +8,7 @@ import type { ClientModule } from 'claude-code'
 type Heard = { n: number; x?: number; y?: number; key?: string }
 type State = { run: number; n: number; heard: Heard[] }
 
-const touch: ClientModule<{ screen?: string }, State> = (_props, surface) => {
+const touch: ClientModule<{ imageRows: number }, State> = ({ imageRows }, surface) => {
   const { Box } = surface.elements
   const state = surface.state ?? { run: Math.floor(Math.random() * 1e9), n: 0, heard: [] }
   if (!surface.state) surface.setState(state)
@@ -21,8 +21,12 @@ const touch: ClientModule<{ screen?: string }, State> = (_props, surface) => {
   surface.onPointer(e => {
     if (e.type !== 'down' || (e.button && e.button !== 'left') || !surface.columns || !surface.rows) return
     const x = (e.fine?.x ?? e.x + 0.5) / surface.columns
-    const y = (e.fine?.y ?? e.y + 0.5) / surface.rows
-    tell({ x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) })
+    // A clipped or resized region reports its own dimensions. Otherwise leave
+    // the padding below the screenshot out of the hit area and the scale.
+    const rows = surface.rows === Math.ceil(imageRows) ? imageRows : surface.rows
+    const y = (e.fine?.y ?? e.y + 0.5) / rows
+    if (y < 0 || y > 1) return
+    tell({ x: Math.min(1, Math.max(0, x)), y })
   })
   surface.onKey(e => {
     if (!e.ctrl && !e.meta) tell({ key: e.key })

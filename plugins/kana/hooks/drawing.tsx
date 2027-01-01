@@ -1,5 +1,5 @@
 import { wordPicture } from './picture-words'
-import { terminalPicture } from './terminal-picture'
+import { screenshotAlt, terminalPicture } from './terminal-picture'
 /**
  * A Blueprint's drawing as the pane's own boxes and arrows, on the desktop and
  * in a terminal alike. What it draws is decided in blueprint-draw.ts; this
@@ -289,6 +289,9 @@ function shotView(els: Els, live: KanaLive, title: string, view: ScreenView): un
   const { Svg } = els as ElementTable<'desktop'>
   const width = Math.round(Math.min(SCREEN.width, Math.max(240, view.columns * 8)) * view.zoom)
   const height = Math.round((width * live.height) / SCREEN.width)
+  // Desktop measures the SVG in pixels. A percentage Client height collapses
+  // to one row over it. Reserve enough 20 px Desktop rows for the full image.
+  const imageRows = height / 20
   const controls = live.rows.flatMap(row => row.parts).filter(part => part.kind !== 'text' && !part.isOff)
   return (
     <Box key="screen-live" flexDirection="column" gap={1}>
@@ -297,7 +300,7 @@ function shotView(els: Els, live: KanaLive, title: string, view: ScreenView): un
           <Svg width={width} height={height} alt={t('The {0} screen', say(title))}
             source={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SCREEN.width} ${live.height}" width="${width}" height="${height}"><image href="${live.shot}" width="${SCREEN.width}" height="${live.height}"/></svg>`} />
           <Box position="absolute" top={0} left={0} width="100%" height="100%">
-            {h("Client", { module: "./touch.tsx", key: "screen-touch", props: {}, width: "100%", height: "100%" })}
+            {h("Client", { module: "./touch.tsx", key: "screen-touch", props: { imageRows }, width: "100%", height: Math.ceil(imageRows) })}
           </Box>
         </Box>
       </Box>
@@ -319,7 +322,7 @@ function screenView(els: Els, group: DrawnGroup, view: ScreenView): unknown {
   const regions = group.regions ?? []
   const about = group.cards[0]
   const { live } = view
-  const image = view.terminal && live && terminalPicture(els, live, width - 2, group.title, 'working-preview')
+  const image = view.terminal && live && terminalPicture(els, live, width - 2, screenshotAlt(group.title), 'working-preview')
   const disclosure = image && live?.rows.length ? view.screenshot : undefined
   const fitsOutline = regions.length > 0 && regions.every(region => region.w * (width - 2) / 100 >= 18 && region.h * rows / 100 >= 3)
   return (
