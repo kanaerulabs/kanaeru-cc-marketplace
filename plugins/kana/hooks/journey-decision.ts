@@ -1,4 +1,4 @@
-import { once, serverName, type Port } from './client'
+import { once, pressKey, serverName, type Port } from './client'
 import { payload, TICKET } from './kana'
 import { canConfirmList, canApproveJourney, sameLayer, sameSession, taskOf, visibleJourneys } from './layers'
 import { isRecord } from './steps'
@@ -17,9 +17,10 @@ export async function decideJourney(P: Port, request: Decision): Promise<boolean
   const failure = async () => {
     if (!view || !sameLayer(await P.state.layers.get(), view)) return
     await P.state.layers.set(held => held && sameLayer(held, view) ? { ...held, stale: true } : held)
-    await P.state.notice.set(() => sent
+    const text = sent
       ? t('Kana did not confirm the decision. Refresh to see whether it was recorded.')
-      : t('No decision was sent. Refresh the review. If this happens again, start a new Claude Code session and reopen the same review with /kana.'))
+      : t('No decision was sent. Refresh the review. If this happens again, start a new Claude Code session and reopen the same review with /kana.')
+    await P.state.notice.set(() => ({ key: pressKey.journey(request.journeyId, view.snapshot), text }))
   }
   const pressed = await once(P, 'journey-review', async () => {
     try {
@@ -62,7 +63,7 @@ export async function decideJourney(P: Port, request: Decision): Promise<boolean
     } catch {
       await failure()
     }
-  })
+  }, pressKey.journey(request.journeyId, request.snapshot))
   if (!pressed) await P.state.notice.set(() => t('This decision is already being recorded.'))
   return saved
 }

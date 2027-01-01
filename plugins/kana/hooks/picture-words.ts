@@ -53,6 +53,11 @@ function broken(words: string, count: number, room: number): string[] {
   return lines.map(line => line.trim())
 }
 
+/** The same passages as plain, wrapping text on terminals without native images. */
+export function pictureLabels(svg: string, say: (words: string) => string): string {
+  return passages(svg).map(lines => lines.map(line => line.words).join(' ').trim()).filter(Boolean).map(say).join('\n')
+}
+
 /** The picture with every passage said by `say`; one that comes back as it was is left untouched. */
 export function wordPicture(svg: string, say: (words: string) => string): string {
   let out = ''

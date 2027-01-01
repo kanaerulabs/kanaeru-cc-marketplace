@@ -18,6 +18,7 @@ import type {
   KanaReview,
   KanaRound,
   KanaLive, KanaPicture,
+  KanaNotice,
   KanaScreen,
   KanaScreens,
   KanaSelection,
@@ -45,6 +46,8 @@ import {
   readBlueprint,
   readDelivery,
   readDispatch,
+  machinePressure,
+  busyMachineHint,
   readGaps,
   readMessages,
   readSessionChat,
@@ -88,6 +91,8 @@ import { currentLanguage, t, tr } from './text'
 /** One `$.state` value, read and changed through the hooks module's own atoms. */
 export type Cell<T> = { get: () => Promise<T>; set: (change: (value: T) => T) => Promise<T> }
 
+export const noticeText = (notice: KanaNotice) => typeof notice === 'string' ? notice : notice.text
+
 /**
  * What this file may do with the engine. The hooks module builds it from `$`
  * (a hooks module spells every engine call `$.noun.event(...)` where it
@@ -97,7 +102,7 @@ export type Port = {
   state: {
     screen: Cell<KanaScreen>
     server: Cell<string>
-    notice: Cell<string>
+    notice: Cell<KanaNotice>
     busy: Cell<string>
     capability: Cell<string>
     sources: Cell<SourceMenu | null>
@@ -585,7 +590,7 @@ const data = async (P: Port, tool: string, args: Json = {}) => payload(await cal
 const failure = (error: unknown) => explainFailure(error instanceof Error ? error.message : String(error))
 
 /** Runs one step with a busy label, turning a failure into the pane's notice. */
-async function step<T>(P: Port, label: string, work: () => Promise<T>): Promise<T | undefined> {
+async function step<T>(P: Port, label: string, work: () => Promise<T>, key?: string): Promise<T | undefined> {
   await P.state.busy.set(() => label)
   try {
     const value = await work()
@@ -600,7 +605,8 @@ async function step<T>(P: Port, label: string, work: () => Promise<T>): Promise<
       const other = missing === 'action' ? 'blueprint' : 'action'
       await P.state.capability.set(old => canPrepare(old, other) ? other : 'web')
     }
-    await P.state.notice.set(() => failure(error))
+    const text = failure(error)
+    await P.state.notice.set(() => key ? { key, text } : text)
     return undefined
   } finally {
     await P.state.busy.set(() => '')
@@ -609,6 +615,7 @@ async function step<T>(P: Port, label: string, work: () => Promise<T>): Promise<
 
 /** Names each press that must reach Kana once; the pane draws it as on its way while `sending` holds it. */
 export const pressKey = {
+  journey: (id: string, snapshot: string) => 'journey-' + id + '-' + snapshot,
   round: (round: Pick<KanaRound, 'binding'>) => `round-${round.binding}`,
   gaps: (outcomeId: string) => `gap-${outcomeId}-`,
   gap: (outcomeId: string, gapId: string) => `gap-${outcomeId}-${gapId}`,
@@ -623,7 +630,7 @@ export const pressKey = {
  * compare-and-set, so a second press before the pane is drawn again does
  * nothing. False for that second press.
  */
-export async function once(P: Port, key: string, work: () => Promise<unknown>): Promise<boolean> {
+export async function once(P: Port, key: string, work: () => Promise<unknown>, noticeKey = key): Promise<boolean> {
   let isMine = false
   await P.state.sending.set(held => {
     isMine = !held.includes(key)
@@ -631,6 +638,7 @@ export async function once(P: Port, key: string, work: () => Promise<unknown>): 
   })
   if (!isMine) return false
   try {
+    await P.state.notice.set(old => typeof old !== 'string' && old.key === noticeKey ? '' : old)
     await work()
   } finally {
     await P.state.sending.set(held => held.filter(item => item !== key))
@@ -954,7 +962,7 @@ export async function answerGap(P: Port, outcomeId: string, gapId: string, answe
   let isRecorded = false
   await once(P, pressKey.gap(outcomeId, gapId), async () => {
     const sent = await step(P, t('Sending your answer to Kana'), () =>
-      data(P, 'kanaeru_answer_understanding_gap', { outcomeId, gapId, answer: words, resolutionClass: 'answered' }))
+      data(P, 'kanaeru_answer_understanding_gap', { outcomeId, gapId, answer: words, resolutionClass: 'answered' }), pressKey.gap(outcomeId, gapId))
     if (!sent) return
     if (!(await isCurrent(P, scopeOf(selection)))) return
     isRecorded = true
@@ -1171,8 +1179,20 @@ export async function send(P: Port, message: string, origin?: 'prompt' | (Sessio
   if (target?.movedFrom) await chooseSession(P, target.session.id)
   const base = await claimTurn(P, selection.conversationId, target?.session.id ?? selection.kanaSessionId, words)
   if (!base) return refuse(t('Kana is still replying. Wait for her reply before sending again.'))
-  const sent = await step(P, t('Sending to Kana'), async () =>
-    readDispatch(await data(P, 'kanaeru_send_message', { conversationId: base.conversationId, kanaSessionId: base.kanaSessionId, message: words, ...change }), base))
+  const sent = await step(P, t('Sending to Kana'), async () => {
+    try {
+      return readDispatch(await data(P, 'kanaeru_send_message', { conversationId: base.conversationId, kanaSessionId: base.kanaSessionId, message: words, ...change }), base)
+    } catch (error) {
+      if (!machinePressure.test(failure(error))) throw error
+      return { ...base, status: 'machine_busy' }
+    }
+  })
+  if (sent?.status === 'machine_busy' && !sent.messageId) {
+    // A read may clarify the failure. Never retry the write or clear the draft.
+    if (await isCurrent(P, base)) await loadChat(P, true).catch(() => undefined)
+    await keepTurn(P, base, sent)
+    return { isSent: false, text: busyMachineHint(base, await selectedChat(P)) }
+  }
   if (sent?.status === 'not_sent') {
     const text = sent.error ?? t('Kana did not take the message.')
     await releaseTurn(P, base, text)
@@ -1182,7 +1202,7 @@ export async function send(P: Port, message: string, origin?: 'prompt' | (Sessio
     await releaseTurn(P, base)
     // The call failed without an answer: the server may still have it, and a
     // send carries no key that would stop a second copy. Show the chat first.
-    const why = (await P.state.notice.get()) || t('Kana did not answer.')
+    const why = noticeText(await P.state.notice.get()) || t('Kana did not answer.')
     await loadChat(P)
     return refuse(t('{0} Your message may not have gone through: check the chat before sending it again.', why))
   }
@@ -1398,14 +1418,16 @@ async function sendAnswers(P: Port, held: KanaRound, chosen: KanaPicks): Promise
   const clientMessageId = `client-kana-mod-${await P.now()}`
   const base = await claimTurn(P, held.conversationId, held.kanaSessionId)
   if (!base) {
-    await P.state.notice.set(() => t('Kana is still replying. Send your answers once the reply is in.'))
+    await P.state.notice.set(() => ({ key: pressKey.round(held), text: t('Kana is still replying. Send your answers once the reply is in.') }))
     return
   }
   const answered = await step(P, t('Sending your answers'), async () =>
-    readAnswer(await data(P, 'kanaeru_answer_question_round', answerArgs(held, chosen.picks, clientMessageId, chosen.notes)), held, clientMessageId, base))
+    readAnswer(await data(P, 'kanaeru_answer_question_round', answerArgs(held, chosen.picks, clientMessageId, chosen.notes)), held, clientMessageId, base), pressKey.round(held))
   if (!answered || answered.status === 'not_sent') {
     // Nothing was saved: the round and the picks stay for the person to send again.
-    await releaseTurn(P, base, answered && (answered.error ?? t('Your answers were not sent.')))
+    const error = answered && (answered.error ?? t('Your answers were not sent.'))
+    if (error) await P.state.notice.set(() => ({ key: pressKey.round(held), text: error }))
+    await releaseTurn(P, base, error)
     return
   }
   lastAnswered = { messageId: held.messageId, count: lastAnswered.count + 1 }
@@ -1479,24 +1501,45 @@ export async function loadReview(P: Port): Promise<void> {
   })
 }
 
+function incompleteDecisions(context?: Json): boolean {
+  return !context || !Array.isArray(context.components) || list(context.unavailable).length > 0 ||
+    (isRecord(context.decisions) && context.decisions.status === 'partial') ||
+    (isRecord(context.omitted) && Number(context.omitted.humanActions) > 0)
+}
+
+const confirmNotice = () => t('Open the link in your browser. Nothing recorded yet. Refresh after confirming.')
+
 async function readReplyReview(P: Port, selection: KanaSelection, source: DisplayedDecision['source'], generation: number, previous?: KanaReview): Promise<void> {
   const args = paneRequest(P, source)
   const listGeneration = ++blueprintListGeneration
-  const context = await data(P, 'kanaeru_get_contextual_ui', args)
-  const read_ = readReview(context, source, await P.now())
+  // A server can reject a large reply as a whole. Only that refusal can
+  // fall back to the session's own artifact list. A transport error is not
+  // evidence that the person’s pending decisions changed.
+  const context = await data(P, 'kanaeru_get_contextual_ui', args).catch(error => {
+    if (error instanceof Error && (error.message.includes('Contextual UI exceeds the bounded result size.') ||
+        error.message.includes('The contextual UI source exceeds the bounded result size.'))) return undefined
+    throw error
+  })
+  const readAt = await P.now()
+  const read_: ReturnType<typeof readReview> = context ? readReview(context, source, readAt) : {
+    outcomeId: selection.outcomeId, actions: [], blueprints: [], gates: [], quizRequired: false, readAt,
+  }
   if (!(await isCurrent(P, source)) || generation !== reviewGeneration) return
-  if (previous) {
-    // Keep a browser confirmation only while this exact decision is pending.
-    if (!Array.isArray(context.components) || list(context.unavailable).length || (isRecord(context.decisions) && context.decisions.status === 'partial')) return
+  const partialDecisions = incompleteDecisions(context)
+  // A partial reply still contains complete cards. Show only those cards,
+  // without carrying over a confirmation from the previous response.
+  if (previous && !partialDecisions) {
     for (const action of read_.actions) {
       const held = previous.actions.find(old => old.confirmUrl &&
         JSON.stringify(humanActionArgs(source, old)) === JSON.stringify(humanActionArgs(source, action)))
       if (held?.confirmUrl && canDecide(action)) action.confirmUrl = held.confirmUrl
     }
   }
-  const partialBlueprints = Boolean(context.outcomeId && isRecord(context.omitted) && Number(context.omitted.blueprints) > 0)
-  await publishReview(P, generation, listGeneration, { ...source, ...read_, partialBlueprints })
-  if (!previous && context.outcomeId && read_.outcomeId && !selection.outcomeId)
+  const partialBlueprints = context ? Boolean(context.outcomeId && isRecord(context.omitted) && Number(context.omitted.blueprints) > 0) : !!selection.outcomeId
+  await publishReview(P, generation, listGeneration, { ...source, ...read_, partialBlueprints, partialDecisions })
+  if (partialDecisions)
+    await P.state.notice.set(old => generation === reviewGeneration && old === confirmNotice() ? '' : old)
+  if (!previous && context?.outcomeId && read_.outcomeId && !selection.outcomeId)
     await P.state.selection.set(held => (held && inScope(source, held) ? { ...held, outcomeId: read_.outcomeId!, ...(read_.outcomeName ? { outcomeName: read_.outcomeName } : {}) } : held))
   // A completed reply includes at most 20 filled artifacts. The next pending
   // revision can be outside that window even when the reply has other actions.
@@ -1504,7 +1547,7 @@ async function readReplyReview(P: Port, selection: KanaSelection, source: Displa
 }
 
 // Another pane can approve without adding a reply. Recheck only the decision
-// in view, without changing the chat, drafts, capability or current notice.
+// in view, without changing the chat, drafts or capability.
 export async function pollPendingReview(P: Port): Promise<void> {
   const generation = reviewGeneration
   const screen = await P.state.screen.get()
@@ -1687,7 +1730,7 @@ async function record(P: Port, { source, action }: DisplayedDecision): Promise<v
     if (typeof widgetActionTicket !== 'string') return widgetActionTicket
     if (action.confirmUrl || !asked.paneReviews) throw new Error(t('Refresh the review before approving.'))
     return readHumanReceipt(await data(P, 'kanaeru_submit_human_action', { ...asked, widgetActionTicket }), action)
-  })
+  }, pressKey.decision(action))
   if (!done) return
   if (typeof done !== 'string') {
     await P.state.review.set(current => {
@@ -1695,7 +1738,7 @@ async function record(P: Port, { source, action }: DisplayedDecision): Promise<v
       return { ...current, actions: current.actions.map(item =>
         JSON.stringify(humanActionArgs(source, item)) === JSON.stringify(displayed) ? { ...item, ...done } : item) }
     })
-    await P.state.notice.set(() => t('Open the link in your browser. Nothing recorded yet. Refresh after confirming.'))
+    await P.state.notice.set(confirmNotice)
     return
   }
   await P.state.notice.set(() => done)
@@ -1903,8 +1946,8 @@ export async function loadPicture(P: Port, terminal = false): Promise<void> {
       current && current.artifactId === held.artifactId && current.version === held.version
         ? { ...current, terminalImage, ...(drawn.picture ? { picture: drawn.picture } : {}), ...(drawn.note ? { pictureNote: drawn.note } : {}) }
         : current)
-    // The picture leads: under it, the text is headings to open. A section the person opened meanwhile stays open.
-    if (drawn.picture) await P.state.blueprintSection.set(at => (at === 0 ? -1 : at))
+    // A terminal may show only alt text. Keep the Blueprint itself open there.
+    if (drawn.picture && !terminal) await P.state.blueprintSection.set(at => (at === 0 ? -1 : at))
   })
 }
 
@@ -1918,7 +1961,7 @@ export async function approveBlueprint(P: Port, held: KanaBlueprint, selection: 
     // A reload keeps the card, but the new connection has not reported its capabilities yet.
     if (!P.paneApprovalAvailable) await loadCapability(P)
     const issue = await approvalIssue(P, held, selection)
-    if (issue) return P.state.notice.set(() => issue)
+    if (issue) return P.state.notice.set(() => ({ key: pressKey.approval(held), text: issue }))
     if (selection) await approve(P, held, selection)
   })
   if (!pressed) await P.state.notice.set(() => t('This decision is already being recorded.'))
@@ -1986,7 +2029,7 @@ async function approve(P: Port, held: KanaBlueprint, selection: KanaSelection): 
       if (!submitted && !(error instanceof Error && error.message.includes('The displayed Blueprint snapshot changed or is not pending review'))) throw error
       if (await stillHere()) return checkApproval(P, held, error, submitted)
     }
-  })
+  }, pressKey.approval(held))
   if (!result || !(await stillHere())) return
   const { blueprint, notice } = result
   const shown = await P.state.blueprint.set(current => {
@@ -2001,7 +2044,7 @@ async function approve(P: Port, held: KanaBlueprint, selection: KanaSelection): 
     prototype.version = shown.version
     await P.state.screens.set(now => now && isSame(now, held) ? { ...now, version: shown.version } : now)
   }
-  await P.state.notice.set(() => notice)
+  await P.state.notice.set(() => blueprint.status === 'approved' ? notice : { key: pressKey.approval(blueprint), text: notice })
   const changed = blueprint.version !== held.version
   if (changed && blueprint.status !== 'approved') {
     await resetBlueprintView(P, blueprint)
@@ -2163,7 +2206,7 @@ async function readVisible(P: Port, view: Layers, generation: number) {
           title: j.title, html, preview: true, staticOnly: !runsScripts,
         }
         const live = await P.live.show(screen, { words: {}, wordsIn: '', isPictured: true }).catch(() => undefined)
-        previews[key] = { lines, rasters: live?.rasters, rows: live?.rows, shot: live?.shot, height: live?.height }
+        previews[key] = { lines, rows: live?.rows, shot: live?.shot, height: live?.height }
       } catch {
         previews[key] = { lines: [] }
       }

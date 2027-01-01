@@ -1,20 +1,26 @@
 import type { ElementTable, EngineInterface } from 'claude-code'
-import type { KanaLive } from '../types'
+import type { KanaLive, KanaPicture } from '../types'
+import { SCREEN } from './blueprint-draw'
+import { pictureLabels } from './picture-words'
+import { apart, say } from './translate'
 
 type Els = ReturnType<EngineInterface['ui']['resolve']>
-type Picture = Partial<Pick<KanaLive, 'shot' | 'height' | 'rasters'>>
+type Picture = Partial<Pick<KanaLive, 'shot' | 'height'>>
 const PNG = 'data:image/png;base64,'
 
-// The host shows alt text when it cannot display PNG. Half-block pixels are
-// only useful for a picture without a readable layout or working controls.
-export function terminalPicture(els: Els, picture: Picture, width: number, alt: string, key: string, png = false, allowRaster = true) {
-  const { Raster, Image } = els as ElementTable<'terminal'>
-  if (png && Image && picture.shot?.startsWith(PNG)) {
-    const columns = Math.min(160, Math.max(1, Math.floor(width)))
-    return <Image key={key} columns={columns} rows={Math.max(1, Math.round(columns * (picture.height ?? 900) / 2560))}
-      alt={alt} source={{ png: picture.shot.slice(PNG.length) }} />
-  }
-  if (!allowRaster) return null
-  const tile = picture.rasters?.find(item => item.columns <= width)
-  return tile && Raster ? <Raster key={key} columns={tile.columns} rows={tile.rows} cells={tile.cells} /> : null
+// The host draws the original PNG where supported and its alt text elsewhere.
+export function terminalPicture(els: Els, picture: Picture, width: number, alt: string, key: string) {
+  const { Image } = els as ElementTable<'terminal'>
+  if (!Image || !picture.shot?.startsWith(PNG)) return null
+  const columns = Math.min(160, Math.max(1, Math.floor(width)))
+  const rows = Math.max(1, Math.round(columns * (picture.height ?? SCREEN.height) / (2 * SCREEN.width)))
+  return <Image key={key} columns={columns} rows={rows} alt={alt} source={{ png: picture.shot.slice(PNG.length) }} />
+}
+
+// Older diagrams have only the server's SVG. Keep its labels even when there
+// is no browser to take a screenshot or the capture exceeded the PNG budget.
+export function terminalDiagram(els: Els, diagram: KanaPicture, image: Picture | undefined, width: number, alt: string, key: string) {
+  const { Text } = els
+  const labels = apart(() => pictureLabels(diagram.svg, say))
+  return terminalPicture(els, image ?? {}, width, labels || alt, key) ?? (labels ? <Text>{labels}</Text> : null)
 }

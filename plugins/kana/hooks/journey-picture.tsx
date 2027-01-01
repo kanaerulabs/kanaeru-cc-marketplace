@@ -9,6 +9,8 @@ import { say } from './translate'
 
 type Controls = {
   surface: string; pictures: boolean; width: number
+  expanded: readonly string[]
+  toggle: (key: string) => () => Promise<void>
   move: (to: LayerMove) => () => Promise<void>
   blueprints: KanaBlueprintRow[]
   blueprint: (bp: KanaBlueprintRow, prefix?: string) => unknown
@@ -29,8 +31,11 @@ export function journeyPicture(els: ReturnType<EngineInterface['ui']['resolve']>
   const height = Math.round(width * (screen?.height ?? SCREEN.height) / SCREEN.width)
   const hasLayout = Boolean(screen?.rows?.length || screen?.lines.length)
   const native = screen && (c.surface === 'desktop' || c.surface === 'terminal') && terminalPicture(els, screen,
-    large ? c.width - 5 : Math.min(c.surface === 'terminal' ? 40 : 90, c.width - 10),
-    t('The {0} screen', say(caption?.title || j.title)), 'cover-' + j.id, true, !hasLayout && c.surface === 'terminal')
+    large ? c.width - 5 : Math.min(90, c.width - 10),
+    t('The {0} screen', say(caption?.title || j.title)), 'cover-' + j.id)
+  const disclosure = native && c.surface === 'terminal' && hasLayout
+    ? JSON.stringify(['screenshot', view.snapshot, j.id, id]) : undefined
+  const showImage = !disclosure || c.expanded.includes(disclosure)
   const available = Boolean(native || screen?.lines.length || screen?.rows?.length || (screen?.shot && c.pictures && Svg))
   const picture = () => screen?.shot && c.surface !== 'terminal' && Svg
         ? <Svg width={width} height={height} alt={t('The {0} screen', say(caption?.title || j.title))}
@@ -50,7 +55,9 @@ export function journeyPicture(els: ReturnType<EngineInterface['ui']['resolve']>
       </Box>
       {caption?.title && caption.title !== (screen?.rows?.[0]?.parts[0]?.text ?? screen?.lines[0]) && <Text bold>{say(caption.title)}</Text>}
       {(!native || (c.surface === 'terminal' && hasLayout)) && picture() as never}
-      {native}
+      {disclosure && <Button key={'screenshot-' + j.id} label={showImage ? t('Hide screenshot') : t('Show screenshot')}
+        onPress={c.toggle(disclosure)} />}
+      {showImage && native}
       {(detail || large) && caption?.summary && <Text dimColor>{say(caption.summary)}</Text>}
       {screen && !available && ux && c.blueprint(ux, 'mockup-bp-' + j.id + '-') as never}
       {detail && !large && j.screens.length > 1 && j.screens.map((key, i) =>

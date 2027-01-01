@@ -143,7 +143,9 @@ Claude の入力欄で `@kana <メッセージ>` と入力する方法もあり�
 
 Planning または Review で **アウトカム** を開くと、目標と設計書を確認できます。**質問** には回答が必要な項目が、**タスク** にはタスクごとのジャーニーがカードで表示されます。
 
-1. タスクを選びます。画面があるジャーニーには、カードにプレビューが表示されます。**拡大** を押すと画面を順に確認できます。ローカルの Chromium が使える場合、デスクトップにはスクリーンショットが表示されます。Orca や Antigravity の内蔵ターミナルでは、文字やボタンが読みやすいように画面を再現します。画像表示に対応したターミナルではスクリーンショットも確認できます。
+1. タスクを選びます。画面があるジャーニーでは、**拡大** を押すとプレビューを順に確認できます。
+   - Orca や Antigravity の内蔵ターミナルでは、文字とボタンで画面を再現します。画像表示に対応したターミナルでは、**スクリーンショットを表示** を押すと元の画像を確認できます。
+   - Claude Desktop では、UX モックアップのブループリントを開き、画像の下の操作ボタンで試すことができます。
 2. **詳しく見る** で要件、操作の流れ、シナリオを確認します。**設計の詳細** を開くと、関連する設計図をその場で確認できます。設計書名を押すと、その版の全体が表示されます。確認後は同じジャーニーに戻れます。
 3. **ジャーニー一覧を確認** と表示されたら、必要なジャーニーがそろっているか確認します。この操作だけで個々のジャーニーが承認されることはありません。
 4. カードの **承認** を押すと、そのジャーニーだけが承認されます。修正が必要な場合は、該当するシナリオにチェックを入れるか、コメントを書いて **差し戻す** を押します。
@@ -324,6 +326,15 @@ Orca のターミナルで Matrix テーマを使った例です。送信後に�
 
 ## [更新と削除](#更新と削除)
 
-`claude plugin marketplace update kanaeru-cc-marketplace`、`claude plugin update kana@kanaeru-cc-marketplace` の順に実行し、Claude Code を再起動します。削除するには `claude plugin uninstall kana@kanaeru-cc-marketplace` を実行します。
+Kana を使っているフォルダーで、ターミナルから次のコマンドを実行します。
+
+```sh
+claude plugin marketplace update kanaeru-cc-marketplace
+claude plugin update kana@kanaeru-cc-marketplace
+```
+
+開いている Claude Code の各セッションで `/reload-plugins` を実行し、Kana の **更新** を押します。古い表示のままの場合は、そのセッションを再起動してください。フォルダーによってバージョンが違う場合は、各フォルダーで `/plugin` を開き、インストール先のスコープを確認してください。
+
+削除するには `claude plugin uninstall kana@kanaeru-cc-marketplace` を実行します。
 
 [ドキュメント](https://docs.kanaeru.ai) · [先頭へ](#kana-for-claude-code) · [サポート](https://www.kanaeru.ai/contact) · [プライバシー](https://app.kanaeru.ai/privacy) · [利用規約](https://app.kanaeru.ai/legal/terms) · [ライセンス](LICENSE)

@@ -1,4 +1,4 @@
-import { terminalPicture } from './terminal-picture'
+import { terminalDiagram } from './terminal-picture'
 import { layerView } from './layer-view'
 import { decideJourney } from './journey-decision'
 import { layerBlueprints, sameSession, sameLayer, taskOf, type LayerMove } from './layers'
@@ -26,7 +26,7 @@ import type {
   KanaTurn,
   KanaTaskJourneys,
 } from '../types'
-import { isInFlight, pendingMessage } from './kana'
+import { busyMachineHint, isInFlight, pendingMessage } from './kana'
 import * as K from './client'
 import type { Port } from './client'
 import {
@@ -105,7 +105,7 @@ const blueprintFromAtom = atom({ plugin: 'kana', key: 'blueprintFrom' } as const
 const connectionAtom = atom({ plugin: 'kana', key: 'connection' } as const, '')
 const serverAtom = atom({ plugin: 'kana', key: 'server' } as const, '')
 const themeAtom = atom({ plugin: 'kana', key: 'theme' } as const, 'default')
-const noticeAtom = atom({ plugin: 'kana', key: 'notice' } as const, '')
+const noticeAtom = atom({ plugin: 'kana', key: 'actionNotice' } as const, '')
 const busyAtom = atom({ plugin: 'kana', key: 'busy' } as const, '')
 const capabilityAtom = atom({ plugin: 'kana', key: 'capability' } as const, '')
 const sourcesAtom = atom({ plugin: 'kana', key: 'sources' } as const, null, { shape: 'sources-1' })
@@ -189,6 +189,7 @@ const go = (screen: KanaScreen, load?: (P: Port) => Promise<void>) =>
 /** Commands may list decisions. Only a button in the pane may record one. */
 async function decisions(P: Port): Promise<string> {
   await K.loadReview(P)
+  let partialSearch = false
   // `/kana <workspace>` picks no session, and decisions belong to one: look
   // through the workspace's own sessions, then each Outcome's current one,
   // and open the first that holds a decision.
@@ -197,26 +198,29 @@ async function decisions(P: Port): Promise<string> {
     const map = workspaceMap((await P.state.sessions.get())?.items ?? [])
     for (const sessionId of [...map.shared.map(tab => tab.sessionId), ...map.outcomes.map(outcome => outcome.currentId).filter(Boolean)]) {
       await K.chooseSession(P, sessionId)
-      if (waitingOnYou(await P.state.review.get(), null).length) break
+      const review = await P.state.review.get()
+      if (waitingOnYou(review, null).length) break
+      if (review?.partialDecisions) partialSearch = true
     }
   }
   const review = await P.state.review.get()
   const selection = await P.state.selection.get()
   const held = review && selection && review.conversationId === selection.conversationId && review.kanaSessionId === selection.kanaSessionId ? review : null
   const open = (held?.actions ?? []).filter(canDecide)
-  const blueprints = waitingOnYou(held, null).filter(item => item.kind === 'blueprint').map(item => item.actionLabel)
-  if (held?.partialBlueprints) {
-    const note = t('The Blueprint list is incomplete. Refresh or check the Outcome in Kana.')
-    if (!open.length && !blueprints.length) return note
-    blueprints.push(note)
-  }
-  if (!held || (!open.length && !blueprints.length)) return t("{0}.\nNothing waits on you to decide right now.", statusLine(selection, held, await P.state.turn.get()))
+  const reviewLines = waitingOnYou(held, null).filter(item => item.kind === 'blueprint').map(item => item.actionLabel)
+  const notes = [
+    (partialSearch || held?.partialDecisions) && t('The decision list is incomplete. Refresh the review to check again.'),
+    held?.partialBlueprints && t('The Blueprint list is incomplete. Refresh or check the Outcome in Kana.'),
+  ].filter(Boolean)
+  if (notes.length && !open.length && !reviewLines.length) return notes.join('\n')
+  if (notes.length) reviewLines.push(notes.join('\n'))
+  if (!held || (!open.length && !reviewLines.length)) return t("{0}.\nNothing waits on you to decide right now.", statusLine(selection, held, await P.state.turn.get()))
   if (open.length && !K.canPrepare(await P.state.capability.get(), 'action')) {
     const link = K.reviewUrl(K.webOrigin(await K.serverName(P)), held)
-    return [...blueprints, open.map(action => decisionTitle(action.title, say)).join('\n'), t('Open this workspace in Kana to review. Then run /kana refresh.'), link].filter(Boolean).join('\n')
+    return [...reviewLines, open.map(action => decisionTitle(action.title, say)).join('\n'), t('Open this workspace in Kana to review. Then run /kana refresh.'), link].filter(Boolean).join('\n')
   }
   const list = open.map((action, index) => `${index + 1}. ${decisionTitle(action.title, say)} [${tr(action.buttonLabel)}]\n${sayMarkdown(action.review.slice(0, 4_000))}`).join('\n\n')
-  return t("Waiting on you:\n\n{0}\n\nOpen the Kana pane to review and approve.", [...blueprints, list].filter(Boolean).join('\n\n'))
+  return t("Waiting on you:\n\n{0}\n\nOpen the Kana pane to review and approve.", [...reviewLines, list].filter(Boolean).join('\n\n'))
 }
 
 function guideRows() {
@@ -330,7 +334,14 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
   const reviewUrl = K.reviewUrl(web, selection)
   const decisionLink = K.canPrepare(capability, 'action') ? undefined : reviewUrl
   const turn = visibleTurn(ofSelection(await read($, turnAtom)), await $.clock.now())
-  const notice = [turn?.status === 'not_sent' && turn.error, await read($, noticeAtom)].filter(Boolean).join('\n')
+  const heldNotice = await read($, noticeAtom)
+  const turnError = turn?.status === 'not_sent' && turn.error
+  const message = K.noticeText(heldNotice)
+  const notice = [turnError !== message && turnError, message].filter(Boolean).join('\n')
+  // Keep the full notice in the header when a stale card disappears. Also
+  // show it at the control that failed, even deep in a scrolled review.
+  if (typeof heldNotice !== 'string' && !inFlight.includes(heldNotice.key))
+    els = { ...els, issue: heldNotice }
   const chat = ofSelection(await read($, chatAtom))
   // Kana is working on a reply: a turn this pane started that has not
   // finished, or one of her messages still being written.
@@ -438,11 +449,17 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
     await $.ui.focus({ requestId: 'kana', key: (to.gallery ?? layers.gallery) ? 'close-gallery' :
       to.gallery === '' ? 'expand-' + layers.gallery :
       to.journeyId ? 'journey-back' : 'layer-' + (to.tab ?? layers.tab) }).catch(() => undefined)
-    await P.top()
+    // The Desktop host can keep the old scroll offset after a deep link.
+    // Reveal the task by its mounted key after the new contents are ready.
+    if (to.taskId && to.tab === 'tasks') await scrollTo({ key: 'layer-task' })
+    else await P.top()
   })
   const jumpToTask = (action: KanaHumanAction) => {
     if (action.action !== 'review-task-journeys') return
-    if (!layers && port?.journeyReviewAvailable) return act(K.loadOverview)
+    if (!layers && port?.journeyReviewAvailable) return act(async P => {
+      await K.loadOverview(P)
+      await P.top()
+    })
     if (!layers?.canDecide || action.outcomeId !== layers.outcomeId) return
     const task = layers.tasks.find(item => item.id === action.targetId)
     return act(async P => {
@@ -584,6 +601,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         )}
         {busy && screen !== 'blueprint' ? <Progress label={busy} /> : null}
         {notice ? <Text color="warning">{notice}</Text> : null}
+        {review?.partialDecisions && !busy && <Text color="warning">{t('The decision list is incomplete. Refresh the review to check again.')}</Text>}
         {review?.partialBlueprints && !busy && <Text color="warning">{t('The Blueprint list is incomplete. Refresh or check the Outcome in Kana.')}</Text>}
       </Box>
     )
@@ -951,7 +969,10 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         const step = newestWordsStep(stepsNow(session, chat, review, replying, listed), chat)
         if (step) {
           await P.state.openSteps.set(choices => chooseOpen(choices, step.id, true))
-          scrollTo({ key: 'step-' + step.id })
+          // Earlier messages can fill the viewport even after the step opens.
+          const last = chat?.messages.findLast(message => message.text.trim())
+          const threadKey = last?.stepId ? step.id : 'loose-' + step.id
+          scrollTo({ key: 'said-latest-' + threadKey })
           return
         }
       }
@@ -1005,6 +1026,7 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
       ? heldSessions.outcomes?.find(o => o.outcomeId === layers.outcomeId)?.blueprints ?? [] : []
     return layerView(els, layers, {
       act, pictureTypes: PICTURE_TYPES,
+      issue: key => inlineIssue(els, key),
       expanded, toggle: toggleExpanded, width, surface, pictures: drawsPicture, saving: inFlight.includes('journey-review'),
       refresh: act(K.loadOverview), move,
       gaps: heldGaps?.conversationId === layers.conversationId ? heldGaps.byOutcome[layers.outcomeId] ?? [] : [],
@@ -1445,7 +1467,11 @@ export const register: Register = (on, options) => {
   })
 }
 
-type Els = ReturnType<EngineInterface['ui']['resolve']>
+type Els = ReturnType<EngineInterface['ui']['resolve']> & { issue?: { key: string; text: string } }
+
+function inlineIssue({ Box, Text, issue }: Els, key: string) {
+  return issue?.key === key ? <Box key={'issue-' + key}><Text color="warning">{issue.text}</Text></Box> : null
+}
 
 /** The surface's elements; a terminal's Text and Button in colours that read on any ground. */
 function elementsFor(els: Els, surface: string, theme: string): Els {
@@ -1476,7 +1502,7 @@ async function drawPicture(P: Port, artifactId: string, { drawsPicture, showsScr
   const held = await P.state.blueprint.get()
   if (!held || held.summary || held.artifactId !== artifactId || (await P.state.screen.get()) !== 'blueprint') return
   if (held.drawing?.groups.some(group => group.screenId)) return showsScreens ? K.loadScreen(P, drawsPicture) : undefined
-  // Half-block thumbnails cannot represent diagram labels. Keep working screens above.
+  // A terminal already has a readable diagram when cards are available.
   if (!drawsPicture && held.drawing) return
   if ((!drawsPicture && !showsScreens) || !PICTURE_TYPES.includes(held.artifactType) || held.picture || held.pictureNote) return
   await K.loadPicture(P, !drawsPicture)
@@ -1498,6 +1524,8 @@ function visibleTurn(turn: KanaTurn | null, now: number) {
 
 function outgoingView(els: Els, turn: KanaTurn | null, chat: KanaChat | null) {
   const { Box, Text } = els
+  if (turn?.status === 'machine_busy' && !turn.messageId)
+    return <Text color="warning">{busyMachineHint(turn, chat)}</Text>
   const outgoing = pendingMessage(turn, chat)
   if (!outgoing) return null
   return (
@@ -1596,6 +1624,7 @@ function roundView(els: Els, round: KanaRound, chosen: KanaPicks | null): unknow
             if (!isLast) await K.showQuestion(P, at + 1)
           })()} />
       </Box>
+      {inlineIssue(els, K.pressKey.round(round))}
       <Box key="round-actions" flexDirection="row" flexWrap="wrap" gap={1}>
         {!isLast && <Button key="round-next" label={t('Next question')} onPress={act(P => K.showQuestion(P, at + 1))} />}
         {left === 0
@@ -1645,6 +1674,7 @@ function decisionCard(els: Els, review: KanaReview, action: KanaHumanAction, ind
           : <Button key={key} label={tr(action.buttonLabel)} variant="primary"
               onPress={act(P => K.decide(P, { source: { conversationId: review.conversationId, kanaSessionId: review.kanaSessionId, messageId }, action }))} />}
       </Box>
+      {inlineIssue(els, key)}
       {action.confirmUrl && <Link key={'confirm-' + key} href={action.confirmUrl} label={t('Review and confirm in your browser')} />}
       {decisionLink === undefined && <Text dimColor>{action.confirmUrl ? t('Nothing recorded yet. Refresh after confirming.') : t('Review the details before approving.')}</Text>}
       {translatedNote(els, 'decision-translated', action.review) as never}
@@ -1776,6 +1806,7 @@ function gapCard(els: Els, gap: KanaGap, index: number, answer: (gap: KanaGap, w
       </Box>
       {gap.description ? <Text dimColor>{say(gap.description)}</Text> : null}
       {gap.context ? <Text dimColor>{t('What it changes: ')}{say(gap.context)}</Text> : null}
+      {inlineIssue(els, K.pressKey.gap(gap.outcomeId, gap.gapId))}
       {inFlight.includes(K.pressKey.gap(gap.outcomeId, gap.gapId))
         ? (sendingLine(els, `gap-sending-${gap.gapId}`, t('Sending your answer to Kana')) as never)
         : gap.answerRoute === 'client'
@@ -1846,7 +1877,7 @@ function saidView(els: Els, key: string, parts: readonly StepWords[], older: num
     const cut = expanded.includes(part.messageId) ? { text: full, hidden: 0 } : messagePreview(full)
     const tone = part.sender === 'kana' ? 'claude' : 'suggestion'
     return (
-      <Box key={`said-${key}-${part.messageId}-${index}`} flexDirection="column" borderStyle="round" borderColor={tone} borderDimColor paddingX={1}>
+      <Box key={part === ordered.at(-1) ? 'said-latest-' + key : `said-${key}-${part.messageId}-${index}`} flexDirection="column" borderStyle="round" borderColor={tone} borderDimColor paddingX={1}>
         <Text><Text bold color={tone}>{part.sender === 'kana' ? part.senderName || 'Kana' : t('You')}</Text><Text dimColor> · {part.createdAt.slice(0, 16).replace('T', ' ')}</Text></Text>
         <Markdown key={`said-md-${key}-${part.messageId}-${index}`} text={sayMarkdown(cut.text, part.isWriting && cut.hidden === 0)} />
         {cut.hidden > 0 ? <Button key={`said-more-${key}-${part.messageId}-${index}`} label={t(cut.hidden === 1 ? 'Show all ({0} more line)' : 'Show all ({0} more lines)', cut.hidden)} dimColor onPress={toggleExpanded(part.messageId)} /> : null}
@@ -2151,7 +2182,7 @@ function overviewView(els: Els, view: {
       {(review || view.hasRound) && (
         <Box key="waiting-list" flexDirection="column" gap={1}>
           <Text bold>{t('Waiting on you')}{count ? ` (${count})` : ''}</Text>
-          {count === 0 && !review?.partialBlueprints && <Text dimColor>{t('Nothing waits on you right now.')}</Text>}
+          {count === 0 && !review?.partialDecisions && !review?.partialBlueprints && <Text dimColor>{t('Nothing waits on you right now.')}</Text>}
           {view.round as never}
           {rows.map(item => (
             <Box key={`wait-${item.key}`} flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
@@ -2260,6 +2291,7 @@ function blueprintView(
           <Text dimColor>{bp.status === 'approved' ? t('Approved.') : t('This revision is not awaiting your review.')}</Text>
         )}
       </Box>
+      {inlineIssue(els, K.pressKey.approval(bp))}
       {bp.confirmUrl && canApproveBlueprint(bp) && <Text>{t('Nothing recorded yet. Refresh after confirming.')}</Text>}
       {bp.confirmUrl && canApproveBlueprint(bp) && <Link key="confirm-blueprint" href={bp.confirmUrl} label={t('Confirm v{0} in your browser, then refresh here', bp.version)} />}
     </Box>
@@ -2287,13 +2319,14 @@ function blueprintView(
           }),
           live,
           terminal: !Svg,
+          screenshot: { open: view.showsCards, toggle },
           zoom: view.zoom,
           onTry: async (what, isShown = false) => {
             if (port && shown) await K.tryScreen(port, shown, what, isShown)
           },
         })) as never) : null}
         {!leadsWithPicture ? picture : null}
-        {!Svg && !drawing && bp.terminalImage ? terminalPicture(els, bp.terminalImage, view.columns - 2, bp.title, 'bp-picture')
+        {!Svg && !drawing && bp.picture ? terminalDiagram(els, bp.picture, bp.terminalImage, view.columns - 2, bp.title, 'bp-picture')
           : isPictured && !Svg && !drawing ? <Text dimColor>{t("Kana's picture of this Blueprint shows in the desktop app and on the phone; the terminal draws its text.")}</Text>
           : isPictured && Svg && !bp.picture && !bp.pictureNote ? <Button key="picture" label={t("Show Kana's own picture")} onPress={act(P => K.loadPicture(P))} />
           : null}

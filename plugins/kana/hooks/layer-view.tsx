@@ -7,15 +7,16 @@ import { canConfirmList, canApproveJourney, taskOf, visibleJourneys, type Journe
 import { text, type Json } from './steps'
 import { t } from './text'
 import { apart, say } from './translate'
-import type { Port } from './client'
+import { pressKey, type Port } from './client'
 import { loadLayerPicture, pictureRows } from './layer-picture'
 import { cardsFirst, diagramView, drawingView } from './drawing'
-import { terminalPicture } from './terminal-picture'
+import { terminalDiagram } from './terminal-picture'
 
 type Els = ReturnType<EngineInterface['ui']['resolve']>
 type Press = () => Promise<void>
 export type Controls = {
   act: (work: (P: Port) => Promise<unknown>) => Press
+  issue: (key: string) => unknown
   pictureTypes: readonly string[]
   width: number; surface: string; pictures: boolean; saving: boolean
   move: (to: LayerMove) => Press
@@ -104,14 +105,14 @@ export function layerView(els: Els, view: Layers, c: Controls) {
     const show = (row: KanaBlueprintRow) => c.act(P => loadLayerPicture(P, view, key, row, terminal))
     const toggle = async () => {
       await c.toggle(key)()
-      if (!open && bp && !(terminal ? match?.drawing || match?.live : match?.picture)) await show(bp)()
+      if (!open && bp && !match?.picture) await show(bp)()
     }
     const draw = () => {
       if (!bp) return null
       const alt = t('{0} picture', say(bp.title))
       const columns = Math.max(1, c.width - 8)
       if (!match) return null
-      if (terminal && match.live) return terminalPicture(els, match.live, columns, alt, 'layer-picture-terminal')
+      if (terminal && !match.drawing && match.picture) return terminalDiagram(els, match.picture, match.live, columns, alt, 'layer-picture-terminal')
       const update = (change: Pick<typeof match, 'group' | 'zoom' | 'original'>) => c.act(P =>
         P.state.layers.set(row => row?.inlinePicture?.request === match.request
           ? { ...row, inlinePicture: { ...row.inlinePicture, ...change } } : row))
@@ -180,6 +181,7 @@ export function layerView(els: Els, view: Layers, c: Controls) {
           {write && task?.listReviewed !== false && canApproveJourney(j) && !view.flags.length &&
             <Button key={'approve-' + j.id + '-' + view.snapshot} variant="primary" label={t('Approve')} onPress={c.decide(j, 'approve')} />}
         </Box>
+        {c.issue(pressKey.journey(j.id, view.snapshot)) as never}
         {feedback && <Input key={'feedback-' + j.id + view.snapshot} label={t('Suggest changes')} placeholder={t('What should be different?')}
           submitLabel={t('Send back')} onSubmit={note => c.decide(j, 'send-back', note)()} />}
         {feedback && !!view.flags.length && <Button key="send-flags" label={t('Send flagged scenarios back')} onPress={c.decide(j, 'send-back')} />}

@@ -101,7 +101,7 @@ export type Journey = {
 export type ReviewTask = { id: string; title: string; summary: string; listReviewed?: boolean; listReviewReady: boolean; journeys: Journey[] }
 export type ReviewQuestion = { id: string; text: string; answer: string; pending: boolean; context: string }
 export type ScreenCaption = { id: string; title: string; summary: string; scenarioIds?: string[] }
-export type Preview = { rasters?: KanaLive['rasters']; rows?: SketchRow[]; lines: string[]; shot?: string; height?: number }
+export type Preview = { rows?: SketchRow[]; lines: string[]; shot?: string; height?: number }
 export type LayerBlueprint = Pick<KanaBlueprintRow, 'artifactId' | 'artifactType' | 'version'> & { total: number }
 export type Layers = LayerScope & {
   inlinePicture?: {
@@ -320,6 +320,7 @@ export type KanaReview = {
   actions: KanaHumanAction[]
   blueprints: KanaBlueprintRow[]
   partialBlueprints?: boolean
+  partialDecisions?: boolean
   gates: string[]
   quizRequired: boolean
   readAt: number
@@ -350,7 +351,6 @@ export type SketchPart = {
 export type SketchRow = { parts: SketchPart[]; isApart: boolean }
 /** One screen as it stands in the browser: what it says and where, its own words, and its picture where the surface draws one. */
 export type KanaLive = {
-  rasters?: { columns: number; rows: number; cells: string }[]
   rows: SketchRow[]
   extras: SketchPart[]
   words: string[]
@@ -438,6 +438,9 @@ export type KanaDelivery = {
   readAt: number
 }
 
+// Keep plain notices compatible with sessions opened before the update.
+export type KanaNotice = string | { key: string; text: string }
+
 declare module 'claude-code' {
   interface PluginState {
     kana: {
@@ -445,7 +448,7 @@ declare module 'claude-code' {
       screen: KanaScreen
       server: string
       connection: string
-      notice: string
+      actionNotice: KanaNotice
       busy: string
       /** What the connection says about app-only human decisions. */
       capability: string

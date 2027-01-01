@@ -141,7 +141,9 @@ The main Claude prompt also accepts `@kana <your message>`. The mod stops that p
 
 In Planning or Review, open **Outcome** to see the goal and its Blueprints. **Questions** shows what still needs an answer. **Tasks** groups Journey cards by Task. Background checks stay in the Review session so you can follow the work in one place.
 
-1. Choose a Task. When a Journey includes a screen, its card shows a preview. Select **Enlarge** to browse the screens. With local Chromium, Desktop shows a screenshot. In embedded terminals such as Orca and Antigravity, the pane draws the layout with readable text and controls. Terminals that support inline images can also show the screenshot.
+1. Choose a Task. Select **Enlarge** on a Journey card to browse its screens.
+   - In terminals such as Orca and Antigravity, the pane draws the layout with text and controls. **Show screenshot** displays the original image if the terminal supports inline images.
+   - In Claude Desktop, open the UX mockup Blueprint and use the controls below the image to try the prototype.
 2. Select **Look inside** to check requirements, steps and scenarios. Expand **Under the hood** to browse related Blueprint diagrams inline. Select a name to open the full revision. **Back to the Journey** returns you to the same card.
 3. If Kana asks you to **Confirm Journey list**, check that the Task includes the right Journeys. This records the list only.
 4. Choose **Approve** on a card to approve just that Journey. To request a change, flag a scenario or write a note and choose **Send back**.
@@ -324,6 +326,15 @@ Use a terminal tab in Orca. The recording shows the Matrix theme. Watch the mess
 
 ## [Update or remove](#update-or-remove)
 
-Run `claude plugin marketplace update kanaeru-cc-marketplace` and `claude plugin update kana@kanaeru-cc-marketplace`. Restart Claude Code. To remove the plugin, run `claude plugin uninstall kana@kanaeru-cc-marketplace`.
+Run these commands in your terminal from the folder where you use Kana.
+
+```sh
+claude plugin marketplace update kanaeru-cc-marketplace
+claude plugin update kana@kanaeru-cc-marketplace
+```
+
+In each open Claude Code session, run `/reload-plugins` and select **Refresh** in Kana. If the old pane remains, restart that session. If different folders show different versions, check the installation scope in `/plugin` in each folder.
+
+To remove Kana, run `claude plugin uninstall kana@kanaeru-cc-marketplace`.
 
 [Documentation](https://docs.kanaeru.ai) · [Back to top](#kana-for-claude-code) · [Support](https://www.kanaeru.ai/contact) · [Privacy](https://app.kanaeru.ai/privacy) · [Terms](https://app.kanaeru.ai/legal/terms) · [License](LICENSE)

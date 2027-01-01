@@ -19,9 +19,16 @@ export const progress = (journeys: (Journey | undefined)[]) =>
 export function journeyFlow({ Box, Text, Button }: Els, view: Layers, c: Controls, j: Journey, feedback: boolean) {
   const cases = view.scenarios ?? []
   if (!j.flow.length && !cases.length) return null
-  const scenario = (s: Scenario) => feedback
-    ? <Button key={'flag-' + s.id} plain onPress={c.flag(s.id)}><Text>{view.flags.includes(s.id) ? '☑ ' : '☐ '}{say(prose(s.text))}</Text></Button>
-    : <Text key={'scenario-' + s.id}>· {say(prose(s.text))}</Text>
+  // Desktop clips Button children to one line. Keep each test readable
+  // without having to flag it or open the source.
+  const scenario = (s: Scenario) => (
+    <Box key={'scenario-' + s.id} flexDirection="column">
+      <Text wrap="wrap">{cases.indexOf(s) + 1}. {say(prose(s.text))}</Text>
+      {feedback && <Button key={'flag-' + s.id} plain onPress={c.flag(s.id)}>
+        <Text>{view.flags.includes(s.id) ? '☑ ' + t('Remove flag') : '☐ ' + t('Flag for changes')} · {t('Scenario {0}', cases.indexOf(s) + 1)}</Text>
+      </Button>}
+    </Box>
+  )
 
   const tests = (at: number | string, here: Scenario[]) => {
     const items = here.filter(s => s.shownBy === 'tests')

@@ -74,7 +74,9 @@ Run `/kana theme` to see your current palette. Changes apply to the Kana pane an
 
 In Planning or Review, open **Outcome** to see the goal and its Blueprints. **Questions** shows what still needs an answer. **Tasks** groups Journey cards by Task.
 
-1. Choose a Task. When a Journey includes a screen, its card shows a preview. Select **Enlarge** to browse the screens. Desktop can show the picture. A terminal shows the layout with text and controls.
+1. Choose a Task. Select **Enlarge** on a Journey card to browse its screens.
+   - In terminals such as Orca and Antigravity, the pane draws the layout with text and controls. **Show screenshot** displays the original image if the terminal supports inline images.
+   - In Claude Desktop, open the UX mockup Blueprint and use the controls below the image to try the prototype.
 2. Select **Look inside** to check requirements, steps and scenarios. Expand **Under the hood** to see the related Blueprints. Select a name to open the full revision. **Back to the Journey** returns you to the same card.
 3. If Kana asks you to **Confirm Journey list**, check that the Task includes the right Journeys. This records the list only.
 4. Choose **Approve** on a card to approve just that Journey. To request a change, flag a scenario or write a note and choose **Send back**.
@@ -138,6 +140,6 @@ The `tool.offer` and `tool.call` hooks hide and deny human decision tools for th
 
 ## Update or remove
 
-Run `claude plugin marketplace update kanaeru-cc-marketplace` and `claude plugin update kana@kanaeru-cc-marketplace`. Restart Claude Code. To remove the plugin, run `claude plugin uninstall kana@kanaeru-cc-marketplace`.
+Run `claude plugin marketplace update kanaeru-cc-marketplace` and `claude plugin update kana@kanaeru-cc-marketplace`. Run `/reload-plugins` in each open Claude Code session and choose **Refresh** in Kana. If the old pane remains, restart that session. To remove the plugin, run `claude plugin uninstall kana@kanaeru-cc-marketplace`.
 
 [Support](https://www.kanaeru.ai/contact) · [Privacy](https://app.kanaeru.ai/privacy) · [Terms](https://app.kanaeru.ai/legal/terms) · [License](LICENSE)

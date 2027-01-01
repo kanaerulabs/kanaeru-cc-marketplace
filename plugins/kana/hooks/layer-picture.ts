@@ -45,8 +45,8 @@ export async function loadLayerPicture(P: Port, view: Layers, section: string, b
       const { picture } = readPicture(data, { ...bp, outcomeId: view.outcomeId, phase: bp.phase ?? '', markdown: '' })
       if (picture) {
         result.drawing = previewDrawing(data.html, bp)
-        if (!terminal) result.picture = picture
-        else if (!result.drawing) result.live = await pictureForTerminal(P, picture)
+        result.picture = picture
+        if (terminal && !result.drawing) result.live = await pictureForTerminal(P, picture)
       }
     }
   } catch {

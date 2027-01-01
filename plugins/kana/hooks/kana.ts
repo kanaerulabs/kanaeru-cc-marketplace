@@ -672,6 +672,21 @@ export function pendingMessage(turn: KanaTurn | null, chat: KanaChat | null): st
   return words
 }
 
+export const machinePressure = /\[capacity_rss\]|Runtime RSS pressure is above the admission limit/i
+
+/** A rejected dispatch can still save both messages. Only describe a new pair after the known chat boundary. */
+export function busyMachineHint(turn: KanaTurn, chat: KanaChat | null): string {
+  const messages = chat?.conversationId === turn.conversationId && chat.kanaSessionId === turn.kanaSessionId ? chat.messages : []
+  const prior = messages.at(-3)
+  const person = messages.at(-2)
+  const reply = messages.at(-1)
+  if (prior && prior.id === turn.outgoing?.afterId && person?.sender === 'person' &&
+      person.text.trim() === turn.outgoing.words && reply?.sender === 'kana' &&
+      reply.status === 'failed' && machinePressure.test(reply.text))
+    return t("Kana's machine is busy. The chat shows your message, but Kana couldn't start. Try again when other work finishes.")
+  return t("Kana's machine is busy. Refresh the chat to check your message. If it's missing or failed, try again later.")
+}
+
 /** What `kanaeru_send_message` answered, as the turn the pane follows. */
 export function readDispatch(data: Json, turn: KanaTurn): KanaTurn {
   // The server sends nothing while the machine starts: the words are the person's to send again.

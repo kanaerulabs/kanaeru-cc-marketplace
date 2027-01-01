@@ -10,7 +10,6 @@
  *
  * The hooks module opens the browser and its pipe.
  */
-import { samplePicture, rasterSizes } from './thumbnail'
 import type { KanaLive, SketchPart } from '../types'
 import { SCREEN } from './blueprint-draw'
 import { readRows, screenPage } from './screens'
@@ -240,7 +239,7 @@ export function liveScreens(engine: LiveEngine) {
     }
   }
 
-  const look = async (page: Page, dress: Dress, preview = false): Promise<KanaLive> => {
+  const look = async (page: Page, dress: Dress): Promise<KanaLive> => {
     let seen = await ask(page, 'look()')
     // Everything is measured and pictured at once, below the fold too.
     const wanted = isRecord(seen) ? Math.min(TALLEST, Math.max(SCREEN.height, Number(seen.height) || 0)) : SCREEN.height
@@ -255,19 +254,12 @@ export function liveScreens(engine: LiveEngine) {
     if (dress.isPictured) await ask(page, `dress(${JSON.stringify(dress.words)})`)
     try {
       const shot = dress.skipCapture ? '' : await picture(page)
-      const rasters = shot && !rows.length && (!dress.isPictured || preview) ? await sample(page, shot).catch(() => undefined) : undefined
-      return { rows, extras, words, shot, rasters, height: page.shown, wordsIn: dress.wordsIn }
+      return { rows, extras, words, shot, height: page.shown, wordsIn: dress.wordsIn }
     } finally {
       if (dress.isPictured) await ask(page, 'undress()')
     }
   }
   /** The screen as a picture an `Svg` can hold: whole where it fits, else pressed harder. */
-  const sample = async (page: Page, shot: string) => {
-    const expression = samplePicture(shot)
-    if (!expression) return
-    const result = await browser!.call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, page.session)
-    return isRecord(result.result) ? rasterSizes(result.result.value) : undefined
-  }
   const picture = async (page: Page): Promise<string> => {
     for (const as of [{ format: 'png' }, { format: 'jpeg', quality: 80 }, { format: 'jpeg', quality: 45 }]) {
       const { data } = await browser!.call('Page.captureScreenshot', { ...as, clip: { x: 0, y: 0, width: SCREEN.width, height: page.shown, scale: 1 } }, page.session)
@@ -306,7 +298,7 @@ export function liveScreens(engine: LiveEngine) {
       const page = (!screen.preview && pages.get(screen.id)) || await openPage(screen)
       if (!page) return
       try {
-        return await look(page, dress, screen.preview)
+        return await look(page, dress)
       } finally {
         if (screen.preview) await browser!.call('Target.closeTarget', { targetId: page.target })
       }

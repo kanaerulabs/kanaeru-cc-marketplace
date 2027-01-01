@@ -76,6 +76,7 @@ type View = {
 
 type ScreenView = View & {
   terminal?: boolean
+  screenshot?: { open: boolean; toggle: () => Promise<void> }
   /** The shown screen as it stands in its browser. */
   live?: KanaLive | undefined
   /** The picture's size, as a share of what fits. */
@@ -312,12 +313,14 @@ function shotView(els: Els, live: KanaLive, title: string, view: ScreenView): un
 
 /** A mockup's screen: working where there is a browser, else its parts where they stand on it. */
 function screenView(els: Els, group: DrawnGroup, view: ScreenView): unknown {
-  const { Box, Text } = els
+  const { Box, Text, Button } = els
   const width = Math.min(view.columns, SCREEN_COLUMNS)
   const rows = Math.round((width * SCREEN.height) / SCREEN.width / 2)
   const regions = group.regions ?? []
   const about = group.cards[0]
   const { live } = view
+  const image = view.terminal && live && terminalPicture(els, live, width - 2, group.title, 'working-preview')
+  const disclosure = image && live?.rows.length ? view.screenshot : undefined
   const fitsOutline = regions.length > 0 && regions.every(region => region.w * (width - 2) / 100 >= 18 && region.h * rows / 100 >= 3)
   return (
     <Box key="screen" flexDirection="column" gap={1}>
@@ -342,7 +345,9 @@ function screenView(els: Els, group: DrawnGroup, view: ScreenView): unknown {
         </Box>
       ) : null}
       {live ? (apart(() => extrasView(els, live.extras, view.onTry)) as never) : null}
-      {view.terminal && live && terminalPicture(els, live, width - 2, group.title, 'working-preview', true, !live.rows.length && !regions.length)}
+      {disclosure && <Button key="screenshot" label={disclosure.open ? t('Hide screenshot') : t('Show screenshot')}
+        onPress={disclosure.toggle} />}
+      {(!disclosure || disclosure.open) && image}
       {about ? <Text>{say(about.title)}</Text> : null}
       {regions.length > 0 && (
         <Box key="screen-parts" flexDirection="column">
