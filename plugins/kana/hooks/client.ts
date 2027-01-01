@@ -43,6 +43,7 @@ import {
   payload,
   wordsOf,
   readAnswer,
+  needsHandoff,
   readBlueprint,
   readDelivery,
   readDispatch,
@@ -1024,6 +1025,15 @@ export async function loadChat(P: Port, quiet = false): Promise<void> {
     if (!(await isCurrent(P, scope))) return
     await P.state.chat.set(held => withEarlierKept(held, withTextTimes(held, loaded)))
     await remember(P)
+    // Recovery in another host can produce a reply without a local send.
+    await P.state.turn.set(turn => {
+      if (!turn || !inScope(scope, turn) ||
+        (turn.status !== 'handoff_required' && turn.status !== 'continuation_failed')) return turn
+      // If chat was unavailable at send time, the first read establishes
+      // the baseline. An older reply cannot prove that Kana resumed.
+      if (turn.previousReplyId === undefined) return { ...turn, previousReplyId: latest }
+      return latest && turn.previousReplyId !== latest ? null : turn
+    })
     // A question round is fetched only while the session's newest message is
     // an unanswered Kana reply that asks something; any other round is over.
     const asking = questionSource(loaded)
@@ -1183,10 +1193,17 @@ export async function send(P: Port, message: string, origin?: 'prompt' | (Sessio
     try {
       return readDispatch(await data(P, 'kanaeru_send_message', { conversationId: base.conversationId, kanaSessionId: base.kanaSessionId, message: words, ...change }), base)
     } catch (error) {
+      if (needsHandoff(failure(error)))
+        return { ...base, outgoing: undefined, status: 'handoff_required', error: t('Kana paused. Check the chat before resending. Open this session in Kana to check the machine and recover the checkout if needed.') }
       if (!machinePressure.test(failure(error))) throw error
       return { ...base, status: 'machine_busy' }
     }
   })
+  if (sent?.status === 'handoff_required' && sent.error) {
+    await keepTurn(P, base, sent)
+    if (await isCurrent(P, base)) await loadChat(P, true).catch(() => undefined)
+    return { isSent: false, text: sent.error }
+  }
   if (sent?.status === 'machine_busy' && !sent.messageId) {
     // A read may clarify the failure. Never retry the write or clear the draft.
     if (await isCurrent(P, base)) await loadChat(P, true).catch(() => undefined)
@@ -1236,7 +1253,9 @@ async function claimTurn(P: Port, conversationId: string, kanaSessionId: string,
   const now = await P.now()
   claims += 1
   const base: KanaTurn = { conversationId, kanaSessionId, status: 'sending', text: '', claim: `turn-${now}-${claims}`, claimedAt: now }
-  if (words) base.outgoing = { words, afterId: (await selectedChat(P))?.messages.at(-1)?.id }
+  const chat = await selectedChat(P)
+  if (words) base.outgoing = { words, afterId: chat?.messages.at(-1)?.id }
+  if (chat) base.previousReplyId = latestReply(chat)?.id ?? ''
   const after = await P.state.turn.set(held => (isInFlight(held, now) ? held : base))
   if (after?.claim !== base.claim) return undefined
   if (words) P.after(SENDING_STALE_MS, () => void expireSend(P, base))
@@ -1434,9 +1453,9 @@ async function sendAnswers(P: Port, held: KanaRound, chosen: KanaPicks): Promise
   // Only this round: the person may have moved to another session meanwhile.
   await P.state.round.set(current => (current?.binding === held.binding ? null : current))
   await P.state.picks.set(current => (current?.binding === held.binding ? null : current))
-  if (answered.error) await P.state.notice.set(() => answered.error!)
-  if (answered.messageId) await keepTurn(P, base, answered)
-  else await releaseTurn(P, base)
+  // The question disappears on acceptance. Keep a failed continuation with
+  // the claimed session even when there is no reply ID to follow.
+  await keepTurn(P, base, answered)
 }
 
 // ── Decisions ──────────────────────────────────────────────────────────────

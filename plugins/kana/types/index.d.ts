@@ -230,6 +230,7 @@ export type KanaTurn = {
   text: string
   /** A refused send or unreadable reply no longer holds the composer. */
   error?: string
+  previousReplyId?: string
   /** Local preview until this session returns the sent message. */
   outgoing?: { words: string; afterId?: string }
   /** Which send or answer made this turn, so only that call may clear it. */

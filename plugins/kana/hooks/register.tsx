@@ -1073,6 +1073,12 @@ async function drawKana($: EngineInterface, els: Els, surface: string, view: { b
         {layer as never}
         {body as never}
       </Box>
+      {turn?.error && (turn.status === 'continuation_failed' || turn.status === 'handoff_required') && (
+        <Box key="turn-issue" flexDirection="column">
+          <Text color="warning">{turn.error}</Text>
+          {turn.status === 'handoff_required' && reviewUrl && <Link href={reviewUrl} label={t('Open this session in Kana')} />}
+        </Box>
+      )}
       {outgoingView(els, turn, chat) as never}
       {targetBar}
     </Box>

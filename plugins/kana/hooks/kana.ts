@@ -615,7 +615,7 @@ export function questionSource(chat: KanaChat | null): KanaMessage | undefined {
     : undefined
 }
 
-export const TERMINAL = new Set(['complete', 'failed', 'user_interrupted', 'not_started', 'not_found'])
+export const TERMINAL = new Set(['complete', 'failed', 'user_interrupted', 'not_started', 'not_found', 'handoff_required', 'continuation_failed'])
 
 /** A send whose call never came back stops holding the composer after this long. */
 export const SENDING_STALE_MS = 120_000
@@ -766,6 +766,10 @@ export function answerArgs(round: KanaRound, picks: Record<string, string[]>, cl
   }
 }
 
+export function needsHandoff(error: string): boolean {
+  return /\bSESSION_MACHINE_HANDOFF_REQUIRED\b/.test(error)
+}
+
 /** The answer receipt, then the reply it started, as the turn to follow. */
 export function readAnswer(data: Json, round: KanaRound, clientMessageId: string, turn: KanaTurn): KanaTurn {
   if (data.questionBinding !== round.binding || data.originatingMessageId !== round.messageId || data.clientMessageId !== clientMessageId)
@@ -774,7 +778,9 @@ export function readAnswer(data: Json, round: KanaRound, clientMessageId: string
     return { ...turn, status: 'not_sent', error: t("Kana's machine is starting, so your answers were not sent. Send them again in a minute.") }
   if (data.answerAccepted !== true) throw new Error(t('Kana did not confirm the answer. Refresh before answering again.'))
   if (data.kind === 'kanaeru-question-answer' && data.status === 'continuation_failed')
-    return { ...turn, status: 'failed', error: text(data.error) || t('Your answer was saved, but Kana could not continue.') }
+    return needsHandoff(text(data.error))
+      ? { ...turn, status: 'handoff_required', error: t('Answer saved. Kana paused. Open this session in Kana to check the machine and recover the checkout if needed.') }
+      : { ...turn, status: 'continuation_failed', error: [t('Your answer was saved, but Kana could not continue.'), text(data.error)].filter(Boolean).join(' ') }
   if (data.kind === 'kanaeru-dispatch' && text(data.messageId))
     return { ...turn, messageId: text(data.messageId), status: text(data.status) || 'pending', text: '' }
   throw new Error(t('Kana did not confirm the answer. Refresh before answering again.'))

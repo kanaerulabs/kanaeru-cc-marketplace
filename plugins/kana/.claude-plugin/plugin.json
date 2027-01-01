@@ -1,6 +1,6 @@
 {
   "name": "kana",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "Open Kana workspaces beside Claude Code. Follow sessions, answer questions, review Blueprints and review decisions in the pane.",
   "author": {
     "name": "Kanaeru Labs"
